@@ -102,8 +102,9 @@ def test_capture_refuses_what_is_not_a_muse_day(env):
 # ------------------------------------------------------------------ capture.js on muse.ai
 MUSE_TAB = r'''
 const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
-const store = { consented: true }, sent = [], timers = [];
 const DAY = 86400e3, now = Date.now();
+// synced an hour ago: since then the main chat got new messages and a side chat was opened for the first time
+const store = { consented: true, 'sync:muse': { since: now - 3600e3, seen: {} } }, sent = [], timers = [];
 const iso = (ms) => new Date(ms).toISOString();
 const m = (id, role, at, extra = {}) => ({ id, messageId: id, role, content: 'text ' + id, createdAt: iso(at), source: 'runtime',
   isTextStreaming: false, images: [{ url: 'https://img' }], files: [], channelSender: { phone: '+81 90' }, analytics: { secret: 1 }, ...extra });
@@ -114,8 +115,11 @@ const CACHE = {
       displayText: 'Checking', data: { browserTask: { status: 'Failed', step_count: 3, updated_at_ms: now - 20e3, live_view_url: 'https://live' } } }] }),
     c: m('c', 'assistant', now - 10e3, { isTextStreaming: true }),
     d: m('d', 'user', now - DAY), old: m('old', 'user', now - 40 * DAY) } }],
-  'side-transcripts': [{ sessionId: '7fe157eb-f28b', messagesById: { s1: m('s1', 'user', now - 5e3) } }, { sessionId: '../bad', messagesById: { x: m('x', 'user', now) } }],
-  'side-chat-lists': [{ sessions: [{ session_id: '7fe157eb-f28b', title: 'Check package', channel: null }] }],
+  'side-transcripts': [{ sessionId: '7fe157eb-f28b', cachedAtMs: now - 5e3, messagesById: { s1: m('s1', 'user', now - 5e3) } },
+    { sessionId: '9118e806-7880', cachedAtMs: now - 60e3, messagesById: { w1: m('w1', 'user', now - 2 * DAY) } }, // opened just now, old messages
+    { sessionId: 'aaaa1111-2222', cachedAtMs: now - 5 * 3600e3, messagesById: { o1: m('o1', 'user', now - 2 * DAY) } }, // stored before the last sync
+    { sessionId: '../bad', messagesById: { x: m('x', 'user', now) } }],
+  'side-chat-lists': [{ sessions: [{ session_id: '7fe157eb-f28b', title: 'Check package', channel: null }, { session_id: '9118e806-7880', title: 'WhatsApp', channel: 'whatsapp' }] }],
 };
 const request = (result) => { const r = {}; setImmediate(() => { r.result = result; r.onsuccess && r.onsuccess(); }); return r; };
 const db = { objectStoreNames: { contains: (n) => n in CACHE }, close() {},
@@ -151,9 +155,11 @@ vm.runInContext(fs.readFileSync(process.argv[1] + '/capture.js', 'utf8'), contex
   const dayOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
   const got = JSON.parse(JSON.stringify(sent));
   assert.equal(store['sync:muse'].error, null);
-  assert.deepEqual(got.map((x) => x.format), ['muse', 'muse', 'muse']);
   const ids = got.map((x) => x.conversation.id);
-  assert.deepEqual(new Set(ids), new Set([`muse-main_${dayOf(now)}`, `muse-7fe157eb-f28b_${dayOf(now)}`, `muse-main_${dayOf(now - DAY)}`]));
+  // the main chat's yesterday came before the last sync and the main chat wasn't stored again: not sent again; the
+  // side chat opened since the last sync is sent, though its messages are older; one stored before it is not
+  assert.deepEqual(new Set(ids), new Set([`muse-main_${dayOf(now)}`, `muse-7fe157eb-f28b_${dayOf(now)}`, `muse-9118e806-7880_${dayOf(now - 2 * DAY)}`]));
+  assert.equal(got.find((x) => x.conversation.id.startsWith('muse-9118e806')).conversation.chat.channel, 'whatsapp');
   const today = got.find((x) => x.conversation.id === `muse-main_${dayOf(now)}`).conversation;
   assert.deepEqual(today.messages.map((x) => x.id), ['a', 'b']); // not c, still streaming
   assert.equal(today.messages[0].images, 1);

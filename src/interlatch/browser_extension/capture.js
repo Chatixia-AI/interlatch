@@ -271,7 +271,9 @@ These are the sites' internal endpoints, not a published API: if a site changes 
           const about = named.get(c.key) || {};
           const chat = { id: c.key, kind: c.kind, title: c.kind === "side" ? about.title ?? null : null, channel: about.channel ?? null };
           for (const [key, d] of byDay) {
-            if (d.updated < since) continue;
+            // a day changed since the last sync, or the page stored this chat since (a side chat opened today can
+            // hold only older messages, which the last sync couldn't see); the dashboard leaves an unchanged one alone
+            if (d.updated < since && num(c.rec?.cachedAtMs) < since) continue;
             d.messages.sort((a, b) => time(a.createdAt) - time(b.createdAt));
             const id = `muse-${c.key}_${key}`;
             days.push({ id, updated: String(d.updated), conv: { muse: 1, id, day: key, updated: d.updated, chat, messages: d.messages } });
