@@ -1,9 +1,10 @@
-/* Interlatch: save web chats. Runs in claude.ai, chatgpt.com and hark.com tabs.
+/* Interlatch: save web chats. Runs in claude.ai, chatgpt.com, hark.com and muse.ai tabs.
 
 While a tab of the site is open (on load, then every few minutes), it asks the site's own conversation list which
 chats changed since the last sync, reads each one the way the site's page does (same origin, your own sign-in), and
 hands it to background.js for the dashboard. A chat is read in the JSON a data export holds, so the dashboard stores
-it as an import would, as the same session. Hark has no data export: its chats go one day at a time (hark, below). The first sync goes back `days` (30 by default); older chats come in from a
+it as an import would, as the same session. Hark has no data export: its chats go one day at a time (hark, below). Muse has no endpoint at all: its chats come
+from the page's own cache (muse, below). The first sync goes back `days` (30 by default); older chats come in from a
 data export. Temporary chats are left out. A sync reads at most MAX chats and the next one follows a few minutes
 later, so a first sync with many chats doesn't run into the site's rate limit; when the site asks to slow down anyway
 (429), the sync waits longer.
@@ -12,7 +13,7 @@ These are the sites' internal endpoints, not a published API: if a site changes 
 "use strict";
 
 (() => {
-  const SITE = { "claude.ai": "claude-ai", "chatgpt.com": "chatgpt", "hark.com": "hark" }[location.hostname];
+  const SITE = { "claude.ai": "claude-ai", "chatgpt.com": "chatgpt", "hark.com": "hark", "muse.ai": "muse" }[location.hostname];
   if (!SITE) return;
   const KEY = `sync:${SITE}`;
   const LOCK = `lock:${SITE}`; // one tab syncs a site at a time
@@ -207,7 +208,84 @@ These are the sites' internal endpoints, not a published API: if a site changes 
     read: async (it) => it.conv, // read already, with the chat's pages
   };
 
-  const site = { "claude-ai": claude, chatgpt, hark }[SITE];
+  /* muse.ai: Muse (Meta's agent) talks to a VM of your own over an encrypted WebSocket, so there is no endpoint to ask.
+  The page keeps what it shows in IndexedDB (`hatch-chat-cache`): the main chat's latest 40 messages and each side chat
+  you opened. This reads that cache (the page's own origin) and sends each chat one day at a time, like Hark's; since
+  the cache holds only recent messages, the dashboard adds each day to what it saved before (sources/muse.py). Only the
+  fields Interlatch reads are kept. */
+  const MUSE_DB = "hatch-chat-cache";
+  const museCache = async () => {
+    if (!(await indexedDB.databases()).some((d) => d.name === MUSE_DB)) return null; // opening it would create it
+    return new Promise((resolve, reject) => {
+      const r = indexedDB.open(MUSE_DB);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+      r.onblocked = () => reject(new Error(`${MUSE_DB} is busy`));
+    });
+  };
+  const storeAll = (db, name) => new Promise((resolve) => {
+    if (!db.objectStoreNames.contains(name)) { resolve([]); return; }
+    const q = db.transaction(name, "readonly").objectStore(name).getAll();
+    q.onsuccess = () => resolve(q.result || []);
+    q.onerror = () => resolve([]);
+  });
+  const only = (o, keys) => (o && typeof o === "object" ? Object.fromEntries(keys.filter((k) => k in o).map((k) => [k, o[k]])) : undefined);
+  const museWidget = (w) => ({ widgetId: w.widgetId, kind: w.kind, title: w.title, displayText: w.displayText,
+    data: w.kind === "browser_task" ? { browserTask: only(w.data?.browserTask, ["activity_title", "display_status", "status",
+      "terminal_reason", "step_count", "updated_at_ms"]) }
+      : w.kind === "space_build_completed" ? { spaceBuildCompleted: only(w.data?.spaceBuildCompleted, ["construction_status",
+        "display_name", "name"]) } : undefined });
+  const museMessage = (m) => ({ id: m.id || m.messageId, role: m.role, content: typeof m.content === "string" ? m.content : "",
+    createdAt: m.createdAt, source: m.source ?? null, replyToMessageId: m.replyToMessageId ?? null,
+    images: Array.isArray(m.images) ? m.images.length : 0, files: Array.isArray(m.files) ? m.files.length : 0,
+    widgets: Array.isArray(m.widgets) ? m.widgets.filter((w) => w && typeof w === "object").map(museWidget) : [] });
+
+  const muse = {
+    async signedIn() { // no cache: never signed in here, or signed out
+      const db = await museCache();
+      if (!db) throw Object.assign(new Error(t("errMuseNoChats")), { status: 401 });
+      db.close();
+    },
+    async *changed(since) {
+      const db = await museCache();
+      if (!db) throw Object.assign(new Error(t("errMuseNoChats")), { status: 401 });
+      let days;
+      try {
+        const [mains, sides, lists] = await Promise.all(["main-transcripts", "side-transcripts", "side-chat-lists"].map((n) => storeAll(db, n)));
+        const named = new Map();
+        for (const list of lists) for (const x of list?.sessions || []) if (x?.session_id) named.set(x.session_id, x);
+        const chats = [...mains.map((rec) => ({ key: "main", kind: "main", rec })),
+          ...sides.filter((rec) => /^[0-9A-Za-z-]{1,60}$/.test(rec?.sessionId || "")).map((rec) => ({ key: rec.sessionId, kind: "side", rec }))];
+        days = [];
+        for (const c of chats) {
+          const byDay = new Map();
+          for (const m of Object.values(c.rec?.messagesById || {})) {
+            const at = time(m?.createdAt);
+            if (!at || !(m.id || m.messageId) || (m.role !== "user" && m.role !== "assistant") || m.isTextStreaming) continue;
+            const key = dayOf(at);
+            const d = byDay.get(key) || byDay.set(key, { messages: [], updated: 0 }).get(key);
+            const msg = museMessage(m);
+            d.messages.push(msg);
+            d.updated = Math.max(d.updated, at, ...msg.widgets.map((w) => num(w.data?.browserTask?.updated_at_ms)));
+          }
+          const about = named.get(c.key) || {};
+          const chat = { id: c.key, kind: c.kind, title: c.kind === "side" ? about.title ?? null : null, channel: about.channel ?? null };
+          for (const [key, d] of byDay) {
+            if (d.updated < since) continue;
+            d.messages.sort((a, b) => time(a.createdAt) - time(b.createdAt));
+            const id = `muse-${c.key}_${key}`;
+            days.push({ id, updated: String(d.updated), conv: { muse: 1, id, day: key, updated: d.updated, chat, messages: d.messages } });
+          }
+        }
+      } finally {
+        db.close();
+      }
+      yield* days.sort((a, b) => (a.conv.day < b.conv.day ? 1 : -1)); // newest day first
+    },
+    read: async (it) => it.conv, // read already, from the cache
+  };
+
+  const site = { "claude-ai": claude, chatgpt, hark, muse }[SITE];
   let running = false;
   let wanted = false; // a sync you'd expect to hear about is due: not the timer's, which would interrupt a chat you're in
 

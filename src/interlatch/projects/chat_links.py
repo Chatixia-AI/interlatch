@@ -1,4 +1,4 @@
-"""Which of your coding projects a web chat (claude.ai, ChatGPT, Hark) is about: a suggestion on the chat, never a move.
+"""Which of your coding projects a web chat (claude.ai, ChatGPT, Hark, Muse) is about: a suggestion on the chat, never a move.
 
 A chat stays under claude.ai or chatgpt.com; its `link_*` columns say which project it most likely belongs to, how
 sure that is, and who said so. Several steps suggest, each only where a surer one hasn't:
