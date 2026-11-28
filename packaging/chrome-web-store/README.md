@@ -6,7 +6,8 @@ once a real install from the store has worked.
 
 **Status:** 1.1.0 published as Unlisted (submitted 2026-11-02, live and installed from the store by 2026-11-08). 1.2.0
 adds hark.com (Interlatch 0.29.14) and 1.3.0 muse.ai: each a new host permission, so its review can take longer; the
-text below is 1.3.0's. Item ID
+text below is 1.3.0's. 1.3.1 (Interlatch 0.29.16) only retries a request a site didn't answer, with no new permission
+and the same listing. Item ID
 `dfoaabcfgmpgkfjaemipocpjhmenlheb`, listing <https://chromewebstore.google.com/detail/dfoaabcfgmpgkfjaemipocpjhmenlheb>.
 The dashboard's guide and the docs install from the store now, so a change to `src/interlatch/browser_extension/`
 reaches users only once a new version is uploaded and approved here; an Interlatch release alone updates only copies

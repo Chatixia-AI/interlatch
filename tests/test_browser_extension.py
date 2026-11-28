@@ -24,7 +24,7 @@ const el = () => {
     remove() { page.kids = page.kids.filter((x) => x !== e); }, attachShadow: () => e };
   return e;
 };
-const page = el(), timers = [], store = { consented: true }, sent = [], listeners = [];
+const page = el(), timers = [], store = { consented: true }, sent = [], listeners = [], win = {};
 const STATE = { signedIn: true, dashboard: true };
 const doc = { visibilityState: 'visible', cookie: '', createElement: el, documentElement: page, seen: [],
   addEventListener(n, f) { this.seen.push(f); }, removeEventListener() {} };
@@ -42,18 +42,24 @@ const chrome = {
     if (m.type !== 'capture') return undefined;
     sent.push(m.conversation.uuid);
     if (sent.length === STATE.pauseAfter) store.paused = true;
+    if (sent.length === STATE.leaveAfter) { STATE.lockBefore = 'lock:claude-ai' in store; win.pagehide(); STATE.lockAfter = 'lock:claude-ai' in store; }
     return { ok: true, result: 'new' };
   } },
 };
 const updated = new Date().toISOString();
 const fetch = async (path) => {
+  if (STATE.offline && path.includes('chat_conversations?')) {  // no answer
+    STATE.offline--;
+    if (STATE.leaveOnFetch) win.pagehide();
+    throw new TypeError('Failed to fetch');
+  }
   const json = path === '/api/organizations' ? [{ uuid: 'o' }]
     : path.includes('chat_conversations?') ? (path.includes('offset=0') ? [1, 2, 3, 4, 5].map((i) => ({ uuid: 'c' + i, updated_at: updated })) : [])
     : { uuid: path.split('?')[0].split('/').pop() };
   return { ok: path !== '/api/organizations' || STATE.signedIn, status: 403, json: async () => json };
 };
 const context = vm.createContext({ chrome, fetch, Date, Promise, console, Object, Number, String, Set, isNaN, Error,
-  encodeURIComponent, decodeURIComponent, location: { hostname: 'claude.ai', pathname: '/' }, window: { addEventListener() {} },
+  encodeURIComponent, decodeURIComponent, location: { hostname: 'claude.ai', pathname: '/' }, window: { addEventListener(n, f) { win[n] = f; } },
   CSSStyleSheet: class { replaceSync() {} }, matchMedia: () => ({ matches: true }), document: doc,
   setTimeout: (f, ms) => { timers.push([f, ms]); return timers.length; }, clearTimeout() {}, setInterval() {} });
 const load = (name) => vm.runInContext(fs.readFileSync(process.argv[1] + '/' + name, 'utf8'), context);
@@ -234,6 +240,100 @@ def test_saved_chats_wait_behind_the_notice_but_a_failure_does_not():
     await settle();
     o.say({ text: 'broken', kind: 'bad', dismiss: 'x' });
     assert.match(await shown(), /broken/);
+""")
+
+
+# a sync from load to end, with every short wait run at once: the pauses between chats and a request's retries
+SYNC = r"""
+const waits = [];
+const sync = async (start) => {
+  start();
+  let began = false;
+  for (let i = 0; i < 400 && !(began && store['sync:claude-ai'].running === null); i++) {
+    began ||= !!store['sync:claude-ai']?.running;
+    for (const [f, ms] of timers.splice(0)) { if (ms < 10e3) { waits.push(ms); f(); } else later.push([f, ms]); }
+    await new Promise((r) => setImmediate(r));
+  }
+  assert.equal(store['sync:claude-ai'].running, null, 'the sync ended');
+  await settle();
+  later.push(...timers.splice(0));  // set as it ended: the next sync
+};
+const later = [];
+"""
+
+
+@needs_node
+def test_a_moment_without_a_connection_goes_unnoticed():
+    in_a_tab(SYNC + """
+    STATE.offline = 2;  // the list gets no answer twice, then answers
+    load('capture.js');
+    await sync(() => timers.splice(timers.findIndex(([, ms]) => ms === 3000), 1)[0][0]());
+    assert.deepEqual(sent, ['c1', 'c2', 'c3', 'c4', 'c5']);
+    assert.equal(store['sync:claude-ai'].error, null);
+    const retries = waits.filter((ms) => !Number.isInteger(ms));  // the overlay waits whole seconds; a retry, with jitter
+    assert.equal(retries.length, 2);
+    assert.ok(retries[0] >= 1500 && retries[0] <= 2500 && retries[1] >= 4500 && retries[1] <= 7500, String(retries));
+""")
+
+
+@needs_node
+def test_no_connection_for_longer_tries_again_in_a_minute_without_a_red_badge():
+    in_a_tab(SYNC + """
+    STATE.offline = 3;  // no answer to any of the three tries
+    load('capture.js');
+    await sync(() => timers.splice(timers.findIndex(([, ms]) => ms === 3000), 1)[0][0]());
+    const st = store['sync:claude-ai'];
+    assert.equal(st.error, 'errOffline');  // what happened, not the browser's "Failed to fetch"
+    assert.ok(st.quiet);  // no red ! on every tab, and no message over the page
+    assert.doesNotMatch(await shown(), /errOffline/);
+    assert.deepEqual(sent, []);
+    const again = later.find(([, ms]) => ms === 60e3);
+    assert.ok(again, 'a sync a minute later');
+    await sync(again[0]);
+    assert.deepEqual(sent, ['c1', 'c2', 'c3', 'c4', 'c5']);
+    assert.equal(store['sync:claude-ai'].error, null);
+""")
+
+
+@needs_node
+def test_a_sync_cut_off_by_the_page_leaving_is_not_a_failure():
+    in_a_tab(SYNC + """
+    STATE.offline = 1;
+    STATE.leaveOnFetch = true;  // the page is reloaded while the list is being read
+    load('capture.js');
+    await sync(() => timers.splice(timers.findIndex(([, ms]) => ms === 3000), 1)[0][0]());
+    const st = store['sync:claude-ai'];
+    assert.equal(st.error, null);
+    assert.equal(st.since, undefined);  // the next page's sync still looks for everything
+    assert.ok(!('lock:claude-ai' in store));
+    assert.ok(waits.every(Number.isInteger), 'no retry from a page that is going');
+    assert.ok(!later.some(([, ms]) => ms === 60e3));
+""")
+
+
+@needs_node
+@pytest.mark.parametrize("age_min, syncs", [(1, False), (4, True)])
+def test_a_lock_left_behind_holds_up_other_tabs_for_minutes_not_a_quarter_hour(age_min, syncs):
+    in_a_tab(f"""
+    store['lock:claude-ai'] = Date.now() - {age_min} * 60e3;
+    load('capture.js');
+    timers.find(([, ms]) => ms === 3000)[0]();
+    for (let i = 0; i < 200; i++) {{
+      for (const [f, ms] of timers.splice(0)) if (ms < 1000) f();
+      await new Promise((r) => setImmediate(r));
+    }}
+    assert.equal(sent.length, {5 if syncs else 0});
+""")
+
+
+@needs_node
+def test_a_tab_that_goes_away_during_a_sync_lets_go_of_the_lock():
+    in_a_tab("""
+    STATE.leaveAfter = 2;
+    load('capture.js');
+    await syncNow();
+    assert.equal(STATE.lockBefore, true);
+    assert.equal(STATE.lockAfter, false);
 """)
 
 

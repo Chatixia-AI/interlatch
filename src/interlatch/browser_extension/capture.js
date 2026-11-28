@@ -25,7 +25,9 @@ These are the sites' internal endpoints, not a published API: if a site changes 
   const SOON_DELAY = 5e3; // after you leave a chat: the site has saved its last reply by then
   const SOON_GAP = 60e3;
   const MARGIN = 10 * 60e3; // the next sync looks this far before the last one began
-  const STALE_LOCK = 15 * 60e3;
+  const STALE_LOCK = 3 * 60e3; // a sync renews its lock after every chat, so one this old is from a tab that went away
+  const TRIES = 3; // a request that got no answer goes again, after about 2 and then 6 seconds: these only read
+  const OFFLINE = 60e3; // the next sync, when the site couldn't be reached all those times
   const DEFAULT_DAYS = 30;
   const DAY = 86400e3;
   const NOTICE = `notice:${SITE}`; // when this site's notice was last shown
@@ -38,8 +40,18 @@ These are the sites' internal endpoints, not a published API: if a site changes 
     return isNaN(n) ? Date.parse(v) || 0 : n < 1e12 ? n * 1000 : n;
   };
 
+  let leaving = false; // the page is being closed, reloaded or left: what it was reading is cut off, not failed
+
   async function getJSON(path, headers) {
-    const res = await fetch(path, { credentials: "include", headers });
+    let res;
+    for (let n = 1; !res; n++) {
+      try {
+        res = await fetch(path, { credentials: "include", headers });
+      } catch (e) { // no answer at all ("Failed to fetch"): the connection dropped, the computer slept, the tab was frozen
+        if (leaving || n >= TRIES) throw Object.assign(new Error(t("errOffline", location.hostname)), { offline: true, cause: e });
+        await sleep(2e3 * 3 ** (n - 1) * (0.75 + Math.random() / 2));
+      }
+    }
     if (!res.ok) {
       throw Object.assign(new Error(t("errSite", `${location.hostname}${path.split("?")[0]}`, res.status)), { status: res.status });
     }
@@ -287,6 +299,7 @@ These are the sites' internal endpoints, not a published API: if a site changes 
 
   const site = { "claude-ai": claude, chatgpt, hark, muse }[SITE];
   let running = false;
+  let holding = false; // this tab has the site's lock
   let wanted = false; // a sync you'd expect to hear about is due: not the timer's, which would interrupt a chat you're in
 
   /* What this sync has to say on the page. Chats saved by the timer wait for the next sync you'd expect (load, leaving a
@@ -361,10 +374,12 @@ These are the sites' internal endpoints, not a published API: if a site changes 
       const started = Date.now();
       if (!consented || paused || (lock && started - lock < STALE_LOCK)) return;
       await chrome.storage.local.set({ [LOCK]: started });
+      holding = true;
       const state = { seen: {}, captured: 0, ...saved, running: started, progress: 0 }; // the popup shows the progress
       await chrome.storage.local.set({ [KEY]: state });
       const since = state.since ? state.since - MARGIN : started - (Number(days) || DEFAULT_DAYS) * DAY;
-      let sent = 0, read = 0, error = null, more = false, slowed = false, quiet = false, down = false, busy = false, halted = false;
+      let sent = 0, read = 0, error = null, more = false, slowed = false, quiet = false, down = false, busy = false, halted = false,
+        offline = false;
       const fresh = [];
       const done = new Set();
       try {
@@ -387,12 +402,17 @@ These are the sites' internal endpoints, not a published API: if a site changes 
           state.seen[it.id] = it.updated; // sent, or refused for good (not sent again until it changes)
           if (r.ok && (r.result === "new" || r.result === "updated")) { state.progress = ++sent; fresh.push(it.id); }
           if (!r.ok) state.refused = { at: Date.now(), error: r.error };
-          await chrome.storage.local.set({ [KEY]: state });
+          await chrome.storage.local.set({ [KEY]: state, [LOCK]: Date.now() }); // still syncing: the lock stays this tab's
           await sleep(PAUSE);
         }
       } catch (e) {
         if (e?.status === 429) more = slowed = true;
-        else { error = String(e?.message || e); quiet = e?.status === 401 || e?.status === 403; } // signed out of the site
+        else if (leaving) more = halted = true; // the next page's sync goes on from here, and says nothing went wrong
+        else { // signed out of the site, or a moment without a connection: neither is worth a red badge
+          error = String(e?.message || e);
+          quiet = e?.status === 401 || e?.status === 403 || !!e?.offline;
+          offline = !!e?.offline;
+        }
       }
       if (!error && !more) { // a later sync looks only from here; chats seen before that can't come up again unchanged
         state.since = started;
@@ -407,7 +427,9 @@ These are the sites' internal endpoints, not a published API: if a site changes 
       else tell(state, { announce: told, quiet, down, seen: seenDashboard || saved?.captured, overlay: !noOverlay });
       await chrome.storage.local.set({ [KEY]: state });
       await chrome.storage.local.remove(LOCK);
+      holding = false;
       if (more) setTimeout(sync, slowed ? SLOWED : AGAIN); // the rest, a little later
+      else if (offline) setTimeout(sync, OFFLINE); // back online by then, most likely
     } finally {
       running = false;
     }
@@ -420,7 +442,15 @@ These are the sites' internal endpoints, not a published API: if a site changes 
   const lit = () => { if (!document.prerendering) chrome.runtime.sendMessage({ type: "site" }).catch(() => {}); };
   lit();
   document.addEventListener("prerenderingchange", lit);
-  window.addEventListener("pageshow", (e) => { if (e.persisted) lit(); }); // back from the browser's page cache: this script doesn't run again
+  // closed, reloaded or left during a sync: another tab needn't wait for the lock to go stale
+  window.addEventListener("pagehide", () => {
+    leaving = true;
+    if (holding) chrome.storage.local.remove(LOCK).catch(() => {});
+  });
+  window.addEventListener("pageshow", (e) => { // back from the browser's page cache: this script doesn't run again
+    leaving = false;
+    if (e.persisted) lit();
+  });
   notice().catch(() => {}); // no message is the right answer when any of it can't tell
   setTimeout(() => sync(true), 3000);
   setInterval(sync, EVERY);

@@ -170,6 +170,9 @@
   "errMuseNoChats": {
     "message": "no Muse chats in this browser yet: open muse.ai and sign in"
   },
+  "errOffline": {
+    "message": "couldn't reach $1 (no connection?): trying again in a minute"
+  },
   "errSite": {
     "message": "$1 answered $2"
   },

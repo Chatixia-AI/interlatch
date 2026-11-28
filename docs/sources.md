@@ -127,7 +127,9 @@ tab loads, every 5 minutes, and a few seconds after you leave a chat (for anothe
 minute). It reads each changed chat the way the site's own page does, with your sign-in, and
 sends it to the dashboard on this computer. The first sync goes back 30 days (change it in the extension's popup);
 older chats come in from an export. A sync reads at most 40 chats and the next follows two minutes later, so a first
-sync of a few hundred chats takes a while; when a site asks it to slow down, it waits ten minutes. Temporary chats
+sync of a few hundred chats takes a while; when a site asks it to slow down, it waits ten minutes. A request the site
+doesn't answer at all (the connection dropped, the Mac slept) goes again a few seconds later; if the site still can't be
+reached, the popup says so, without the red **!**, and the extension tries again a minute later. Temporary chats
 are left out. Chats in a ChatGPT project are grouped under `chatgpt.com/<project>`.
 
 A saved chat is the same session an export updates, stored and archived the same way (its latest copy in
