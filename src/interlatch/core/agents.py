@@ -10,8 +10,9 @@ AGENTS = {  # id -> (full name, short name, speaker label in digests)
     "claude-ai": ("Claude.ai", "Claude.ai", "CLAUDE"),  # chats imported from a claude.ai data export
     "chatgpt": ("ChatGPT", "ChatGPT", "CHATGPT"),  # chats imported from a ChatGPT data export
     "hark": ("Hark", "Hark", "HARK"),  # hark.com chats the browser extension saves
+    "muse": ("Muse", "Muse", "MUSE"),  # muse.ai chats the browser extension saves
 }
-# the agents that code (their sessions run on a computer): never the web chats (claude-ai, chatgpt, hark). They are also
+# the agents that code (their sessions run on a computer): never the web chats (claude-ai, chatgpt, hark, muse). They are also
 # the Party's characters and the arena's; leaderboard/firestore.rules lists them for arena sheets (a new one there is
 # allowed, not required, so sheets from older versions still pass).
 CODING_AGENTS = ("claude", "codex", "copilot", "bob", "antigravity", "opencode")

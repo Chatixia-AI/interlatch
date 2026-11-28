@@ -302,17 +302,17 @@ const STATUS_LABEL = {
 const RUN_STATUS = { done: t("done"), error: t("Error"), running: t("analyzing…") }; // a row of a session's analysis runs
 const STATUS_ICON = { pending: "queued", stale: "queued", running: "running", error: "gotcha", skipped: "skipped", done: "completed" };
 
-const AGENTS = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot", bob: "IBM Bob", antigravity: "Google Antigravity", opencode: "OpenCode", "claude-ai": "Claude.ai", chatgpt: "ChatGPT", hark: "Hark" };
-const AGENT_SHORT = { claude: "Claude", codex: "Codex", copilot: "Copilot", bob: "Bob", antigravity: "Antigravity", opencode: "OpenCode", "claude-ai": "Claude.ai", chatgpt: "ChatGPT", hark: "Hark" };
+const AGENTS = { claude: "Claude Code", codex: "Codex", copilot: "GitHub Copilot", bob: "IBM Bob", antigravity: "Google Antigravity", opencode: "OpenCode", "claude-ai": "Claude.ai", chatgpt: "ChatGPT", hark: "Hark", muse: "Muse" };
+const AGENT_SHORT = { claude: "Claude", codex: "Codex", copilot: "Copilot", bob: "Bob", antigravity: "Antigravity", opencode: "OpenCode", "claude-ai": "Claude.ai", chatgpt: "ChatGPT", hark: "Hark", muse: "Muse" };
 function agentShort(a) { return AGENT_SHORT[a] || a || "Claude"; }
 function agentName(a) { return AGENTS[a] || "Claude Code"; }
 // the agent that analyzes sessions (Status › Analysis): full name, and the short one for "… is writing"
 function analyzer() { return lastStatus?.analysis?.label || "Claude Code"; }
 function analyzerShort() { return analyzer() === "Claude Code" ? "Claude" : analyzer(); }
 // an agent's own mark (web/agent-*.svg; codex-cloud is Codex's); the one-colour marks (Copilot, ChatGPT) are CSS masks
-// so they take the text colour in both themes. An agent without a mark (Hark) keeps the colour dot.
+// so they take the text colour in both themes. An agent without a mark (Hark, Muse) keeps the colour dot.
 const AGENT_MONO = new Set(["copilot", "chatgpt", "opencode"]);
-const AGENT_NO_MARK = new Set(["hark"]);
+const AGENT_NO_MARK = new Set(["hark", "muse"]);
 function agentIcon(a) {
   a = a === "codex-cloud" ? "codex" : a || "claude";
   if (!AGENTS[a] || AGENT_NO_MARK.has(a)) return h("span", { class: `src-dot a-${a}`, "aria-hidden": "true" });
@@ -6106,7 +6106,8 @@ route(/^\/sources$/, async (params) => {
         verdict("analyze", sc.analyze, t("worth analyzing")), verdict("maybe", sc.maybe, t("maybe")), verdict("skip", sc.skip, t("not worth it")),
         sc.unscreened ? verdict("none", sc.unscreened, t("not screened")) : null) : null,
       f.app ? harkAppChecks(f.app) : null,
-      f.exportable === false ? h("div", { class: "src-note" }, t("Hark keeps its chats on hark.com, not on this Mac, and has no data export: the browser extension saves them as you use hark.com, one session per chat per day. The tools Hark ran on this Mac are in those chats; the app's log only says whether it runs and is linked."))
+      f.exportable === false ? h("div", { class: "src-note" }, f.key === "muse" ? t("Muse keeps its chats on a VM of your own and has no data export: the browser extension saves what the muse.ai page holds, the main chat's latest 40 messages and each side chat you open, one session per chat per day. Keep a muse.ai tab open now and then, or messages from while it was closed (on WhatsApp, say) can be missed.")
+        : t("Hark keeps its chats on hark.com, not on this Mac, and has no data export: the browser extension saves them as you use hark.com, one session per chat per day. The tools Hark ran on this Mac are in those chats; the app's log only says whether it runs and is linked."))
         : h("div", { class: "src-note" }, tx("Export from {where}; the email's link downloads a .zip to import here or with {command}. Import newer exports any time: only new and changed chats are added.",
           { where: h("b", null, HOW[f.agent] || f.label), command: h("code", null, "interlatch import <zip>") })),
       h("div", { class: "src-foot" }, h("span", { class: "muted" }, t("Not analyzed automatically. Screening reads only each chat's opening (title, first and last prompt) to sort out the ones worth analyzing; nothing is analyzed until you queue them.")),
@@ -6121,7 +6122,7 @@ route(/^\/sources$/, async (params) => {
     h("span", { "aria-hidden": "true" }),
     h("span", { class: "src-title" }, h("b", null, t("Browser extension")), h("small", null, t("Chrome, Edge or Brave"))),
     h("span", { class: "src-sum" }, h("span", null, lastSent ? tx("last sent {when}", { when: h("b", null, ago(lastSent)) })
-      : t("saves chats as you use claude.ai, chatgpt.com and hark.com"))),
+      : t("saves chats as you use claude.ai, chatgpt.com, hark.com and muse.ai"))),
     lastSent ? badge("good", t("Connected")) : badge("", t("Not set up"))], [
     h("div", { class: "src-foot" }, h("span", { class: "muted" }, extPrivacy()),
       h("div", { class: "src-actions" }, h("a", { class: `btn small${lastSent ? "" : " primary"}`, href: "#/extension" }, t("Install guide")))),
@@ -6133,7 +6134,7 @@ route(/^\/sources$/, async (params) => {
       h("div", { class: "sub" }, tx("The coding agents Interlatch records. Connecting starts archiving and analyzing their sessions and gives the agent Interlatch's MCP tools. To give other tools the MCP server, see {link}.",
         { link: h("a", { href: "#/mcp" }, "MCP") })))),
     section(t("Coding agents"), t("{a} of {b} connected · click a row for its checks", { a: connected, b: sources.length }), null, sources.map(agentRow)),
-    section(t("Web chats"), t("Chats on claude.ai, chatgpt.com and hark.com are not stored on this computer: the browser extension saves them as you use the sites, and a data export brings in older claude.ai and ChatGPT ones."),
+    section(t("Web chats"), t("Chats on claude.ai, chatgpt.com, hark.com and muse.ai are not stored on this computer: the browser extension saves them as you use the sites, and a data export brings in older claude.ai and ChatGPT ones."),
       h("div", { class: "src-actions" }, importBtn, picker), [extRow, ...formats.map(formatRow)]),
   );
 });
@@ -6161,7 +6162,7 @@ async function copyText(text, btn) {
 // =====================================================================================
 // Browser extension: how to install it (browser_extension/), and what it has sent
 // =====================================================================================
-const extPrivacy = () => t("It reads your chats with your own sign-in, only on claude.ai, chatgpt.com and hark.com, and sends them only to this dashboard; temporary chats and the sign-in screens Hark asks you to fill in are left out.");
+const extPrivacy = () => t("It reads your chats with your own sign-in, only on claude.ai, chatgpt.com, hark.com and muse.ai, and sends them only to this dashboard; temporary chats and the sign-in screens Hark asks you to fill in are left out.");
 const EXT_STORE = "https://chromewebstore.google.com/detail/dfoaabcfgmpgkfjaemipocpjhmenlheb";
 const EXT_BROWSERS = [["chrome", "Chrome", "chrome://extensions"], ["edge", "Edge", "edge://extensions"], ["brave", "Brave", "brave://extensions"]];
 let extBrowser = "chrome";
@@ -6203,8 +6204,8 @@ route(/^\/extension$/, async () => {
     step(t("Choose Start saving"), t("A page opens when the extension loads and says what it reads and where that goes. Nothing is read until you choose Start saving.")),
     step(t("Pin it and check the connection"), t("Pin Interlatch from the puzzle-piece menu and click it: it should say Connected."),
       port !== "11524" ? h("div", { class: "muted" }, t("This dashboard isn't on the usual port: open Settings in the extension and set the port to {port}.", { port })) : null),
-    step(t("Open claude.ai, chatgpt.com or hark.com"), tx("Open {claude}, {chatgpt} or {hark}. Within seconds the extension shows Syncing…: chats from the last 30 days come in first, then new and changed ones every 5 minutes and soon after you leave a chat.",
-      { claude: site("https://claude.ai", "claude.ai"), chatgpt: site("https://chatgpt.com", "chatgpt.com"), hark: site("https://hark.com/chat", "hark.com") })));
+    step(t("Open claude.ai, chatgpt.com, hark.com or muse.ai"), tx("Open {claude}, {chatgpt}, {hark} or {muse}. Within seconds the extension shows Syncing…: chats from the last 30 days come in first, then new and changed ones every 5 minutes and soon after you leave a chat.",
+      { claude: site("https://claude.ai", "claude.ai"), chatgpt: site("https://chatgpt.com", "chatgpt.com"), hark: site("https://hark.com/chat", "hark.com"), muse: site("https://muse.ai", "muse.ai") })));
   // a build the store doesn't have yet loads from the folder the dashboard keeps up to date (runtime/browser_extension.py)
   const fromFolder = dir ? h("details", { class: "ext-folder" }, h("summary", null, t("Load it from a folder instead")),
     h("div", { class: "muted" }, t("For trying a build that isn't in the store yet. Remove the store copy first, or both copies send the same chats. A copy loaded from a folder doesn't update itself: after an Interlatch update, click the reload button on its card on the extensions page, then reload the sites' tabs.")),
@@ -6215,13 +6216,13 @@ route(/^\/extension$/, async () => {
         h("div", { class: "muted" }, mac ? t("In the folder window, press ⌘⇧G, paste the path and press Return.") : t("In the folder window, paste the path into the address bar at the top.")))))
     : null;
   const help = [ // the extension's own words
-    [t("Not synced yet"), t("Reload the claude.ai, chatgpt.com or hark.com tab: a tab opened before the extension was loaded doesn't have it.")],
+    [t("Not synced yet"), t("Reload the claude.ai, chatgpt.com, hark.com or muse.ai tab: a tab opened before the extension was loaded doesn't have it.")],
     [t("Interlatch isn't running"), t("Interlatch isn't running, or runs on another port: set the port in the extension's Settings.")],
     [t("update Interlatch"), t("This dashboard is older than the extension: update Interlatch.")],
   ];
   return h("div", { class: "narrow-page wide" },
     h("div", { class: "page-head" }, titled("globe", h("h1", null, t("Browser extension")),
-      h("div", { class: "sub" }, t("Saves your claude.ai, ChatGPT and Hark chats as you use the sites, so new chats need no data export. For Chrome, Edge, Brave and other Chromium browsers.")))),
+      h("div", { class: "sub" }, t("Saves your claude.ai, ChatGPT, Hark and Muse chats as you use the sites, so new chats need no data export. For Chrome, Edge, Brave and other Chromium browsers.")))),
     listSection(t("What it has sent"), null, null, statusRows),
     h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, t("Install it")), tabs), steps, fromFolder),
     h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, t("If something is off"))),

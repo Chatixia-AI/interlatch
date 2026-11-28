@@ -102,7 +102,7 @@ Mac as an ordinary Claude Code transcript. Codex Cloud tasks are a separate sour
 
 ### Saving chats as you use the sites
 
-The browser extension saves claude.ai, ChatGPT and [Hark](#hark) chats as you use the sites, so new chats need no new export. It
+The browser extension saves claude.ai, ChatGPT, [Hark](#hark) and [Muse](#muse) chats as you use the sites, so new chats need no new export. It
 works in Chrome, Edge, Brave and other Chromium browsers, and you add it from the
 [Chrome Web Store](https://chromewebstore.google.com/detail/dfoaabcfgmpgkfjaemipocpjhmenlheb).
 
@@ -115,7 +115,7 @@ extension has sent so far. In short:
    page.
 2. On the page that opens, read what the extension reads and where it goes, and choose **Start saving**. Nothing is read
    before that; the toolbar button can bring the page back if you choose **Not now**.
-3. Open claude.ai, chatgpt.com or hark.com.
+3. Open claude.ai, chatgpt.com, hark.com or muse.ai.
 
 To try a build that isn't in the store yet, load it from the folder the dashboard keeps for it instead: open
 `chrome://extensions` (Edge: `edge://extensions`), turn on **Developer mode**, choose **Load unpacked** and pick
@@ -131,20 +131,20 @@ sync of a few hundred chats takes a while; when a site asks it to slow down, it 
 are left out. Chats in a ChatGPT project are grouped under `chatgpt.com/<project>`.
 
 A saved chat is the same session an export updates, stored and archived the same way (its latest copy in
-`archive/<claude-ai|chatgpt|hark>/captured/<id>/`). Like imported chats, saved chats are **not analyzed automatically**:
+`archive/<claude-ai|chatgpt|hark|muse>/captured/<id>/`). Like imported chats, saved chats are **not analyzed automatically**:
 screen them (below) and queue the ones worth it, or choose **Analyze now** on one.
 
 A small message at the bottom right of the page says when chats were saved (not on the 5-minute timer, so a long chat
 isn't interrupted) and stays when saving fails. When a tab of either site loads, at most once an hour per site, it also
 says the extension is saving that site's chats and that they go only to the dashboard on this computer, with a **Pause**
 button; it stays quiet while you are signed out, Paused or the dashboard doesn't answer. **Pause** stops a sync that's
-running too, and the rest follows when you resume. The toolbar icon is in colour on a claude.ai, chatgpt.com or hark.com tab, with a green **✓** while saving works, and shows a pause sign on other sites and while **Paused**. A red **!** on any tab means saving fails. Turn the
+running too, and the rest follows when you resume. The toolbar icon is in colour on a claude.ai, chatgpt.com, hark.com or muse.ai tab, with a green **✓** while saving works, and shows a pause sign on other sites and while **Paused**. A red **!** on any tab means saving fails. Turn the
 messages off in the extension's Settings.
 
 The extension's toolbar button says in one line whether it is saving your chats and, if not, what to do (install or
 start Interlatch). It follows the browser's language (English or Japanese) and shows each site's last sync and any
 error, with **Sync now**, **Paused**, the dashboard's port (11524 unless you changed `[server] port`) and how far back the first
-sync goes. It reads only claude.ai, chatgpt.com and hark.com and sends only to `http://127.0.0.1`. The dashboard takes chats
+sync goes. It reads only claude.ai, chatgpt.com, hark.com and muse.ai and sends only to `http://127.0.0.1`. The dashboard takes chats
 only from this computer, with a header no web page can send. The extension uses the sites' internal endpoints, not a
 published API: when a site changes them, the toolbar button shows the error until a new version of the extension
 catches up. The store copy updates itself. A copy loaded from the folder doesn't: after an Interlatch update the
@@ -168,6 +168,19 @@ When the Hark app is installed, **Sources › Web chats › Hark** also shows wh
 and its *device link*, the connection through which Hark's assistant uses tools on this Mac: when it connected, which
 tools it offers, and recent warnings. The log doesn't list each tool Hark ran; those are in the saved chats. Home's
 Agents card shows the app as **Running**, **Not running** or **Link trouble**. Nothing is sent to Hark.
+
+### Muse
+
+[Muse](https://muse.ai), Meta's agent, runs on a VM of your own, and the muse.ai page talks to it over an encrypted
+connection: there is no endpoint to ask for chats and no data export. The page keeps what it shows in the browser,
+though: the main chat's latest 40 messages and each side chat you open (a thread, or a channel such as WhatsApp). The
+extension reads that copy, in the page's own storage, and saves each chat one day at a time, as for Hark.
+
+Because the page holds only recent messages, each save adds to the day saved before instead of replacing it, so a
+day keeps every message the extension has seen. Messages that came and went while no muse.ai tab was open (40 or more
+on WhatsApp, say) are missed; open muse.ai now and then. Days of the main chat and side chats are under `muse.ai`, a
+side chat titled with its name. Browser tasks and spaces Muse built are its tool calls; the buttons it offers are
+left out (agent `muse`, `source = muse-capture`).
 
 ### Screening imported chats
 

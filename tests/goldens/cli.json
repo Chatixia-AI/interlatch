@@ -2178,7 +2178,8 @@
       "choices": [
        "chatgpt",
        "claude-ai",
-       "hark"
+       "hark",
+       "muse"
       ],
       "const": null,
       "default": null,

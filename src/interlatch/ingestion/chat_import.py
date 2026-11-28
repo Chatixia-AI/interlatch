@@ -30,8 +30,8 @@ from ..sources import chatgpt as chatgpt_export
 from ..sources.claude import export as claude_export
 from ..core.util import utcnow_iso
 from ..core.sessions import NOT_ANALYZED_CAPTURED, NOT_ANALYZED_CHAT
-from ..sources import hark as hark_chats
-from ..sources.chats import CHATGPT, CLAUDE_AI, FORMATS, HARK, Format
+from ..sources import hark as hark_chats, muse as muse_chats
+from ..sources.chats import CHATGPT, CLAUDE_AI, FORMATS, HARK, MUSE, Format
 
 log = logging.getLogger("interlatch.chat_import")
 
@@ -270,16 +270,19 @@ _CHAT_ID_RE = re.compile(r"[0-9A-Za-z_-]{1,100}")  # a chat's id names its archi
 
 def capture(cfg, conn, key: str, conv, *, analyze: bool = False) -> dict:
     """One chat the browser extension (browser_extension/) read from claude.ai or chatgpt.com, in the JSON a data
-    export holds (from hark.com: one day of a chat, sources/hark.py), stored as an import stores it: not analyzed automatically, unchanged chats left alone. Its latest
-    copy is kept as archive/<format>/captured/<id>/conversations.json.gz, where reparse_archived finds it."""
+    export holds (from hark.com and muse.ai: one day of a chat, sources/hark.py and muse.py), stored as an import stores it:
+    not analyzed automatically, unchanged chats left alone. Its latest copy is kept as
+    archive/<format>/captured/<id>/conversations.json.gz, where reparse_archived finds it. A format with `merge` (Muse,
+    whose page holds only recent messages) adds that copy's messages to what came now."""
     from ..storage.kv import kv_get, kv_set
     from .deletion import forgotten_ids
     from ..core.util import file_lock
 
     fmt = next((f for f in FORMATS if f.key == key), None)
     if fmt is None or not isinstance(conv, dict):
-        raise ExportError("not a claude.ai, ChatGPT or Hark chat")
-    recognized = {CHATGPT: chatgpt_export.is_chatgpt, HARK: hark_chats.is_hark}.get(fmt, claude_export.is_claude)
+        raise ExportError("not a claude.ai, ChatGPT, Hark or Muse chat")
+    recognized = {CHATGPT: chatgpt_export.is_chatgpt, HARK: hark_chats.is_hark, MUSE: muse_chats.is_muse}.get(
+        fmt, claude_export.is_claude)
     if not recognized([conv]):
         raise ExportError(f"not a {fmt.label} chat")
     sid = fmt.module.conversation_id(conv)
@@ -298,6 +301,13 @@ def capture(cfg, conn, key: str, conv, *, analyze: bool = False) -> dict:
     with file_lock(cfg.locks_dir / "ingest.lock", timeout=CAPTURE_WAIT) as got:
         if not got:
             raise CaptureBusy("a sync is running; the extension sends the chat again later")
+        if hasattr(fmt.module, "merge") and archive.exists():
+            try:
+                saved = json.loads(gzip.decompress(archive.read_bytes()))
+            except (OSError, ValueError) as exc:
+                log.warning("could not read the saved copy %s to merge with: %s", archive, exc)
+                saved = None
+            conv = fmt.module.merge(saved[0] if isinstance(saved, list) and saved else None, conv)
         result = _store_one(cfg, conn, fmt, conv, {}, skip=forgotten_ids(conn), dst=dst, archive=archive,
                             analyze=analyze, reason=NOT_ANALYZED_CAPTURED.format(label=fmt.label), keep=keep)
         try:
