@@ -3,6 +3,12 @@
 <!-- Don't add lines here: a pull request puts its line in a new file in changelog.d/ (see changelog.d/README.md),
      and each release moves the files it took into a dated section below. -->
 
+## 0.29.15 (2026-11-28)
+
+- **Muse:** the browser extension also saves your [Muse](https://muse.ai) chats, from the copy the muse.ai page keeps in
+  the browser: the main chat's latest messages and each side chat you open, one session per chat per day, each save
+  adding to the day saved before ([Muse](docs/sources.md#muse)). The extension needs version 1.3.0.
+
 ## 0.29.14 (2026-11-27)
 
 - **Hark:** the browser extension saves your [Hark](https://hark.com) chats as you use hark.com, one session per chat
