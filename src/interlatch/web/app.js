@@ -309,13 +309,12 @@ function agentName(a) { return AGENTS[a] || "Claude Code"; }
 // the agent that analyzes sessions (Status › Analysis): full name, and the short one for "… is writing"
 function analyzer() { return lastStatus?.analysis?.label || "Claude Code"; }
 function analyzerShort() { return analyzer() === "Claude Code" ? "Claude" : analyzer(); }
-// an agent's own mark (web/agent-*.svg; codex-cloud is Codex's); the one-colour marks (Copilot, ChatGPT) are CSS masks
-// so they take the text colour in both themes. An agent without a mark (Hark, Muse) keeps the colour dot.
-const AGENT_MONO = new Set(["copilot", "chatgpt", "opencode"]);
-const AGENT_NO_MARK = new Set(["hark", "muse"]);
+// an agent's own mark (web/agent-*.svg; codex-cloud is Codex's); the one-colour marks (Copilot, ChatGPT, OpenCode,
+// Hark) are CSS masks so they take the text colour in both themes. An unknown agent keeps the colour dot.
+const AGENT_MONO = new Set(["copilot", "chatgpt", "opencode", "hark"]);
 function agentIcon(a) {
   a = a === "codex-cloud" ? "codex" : a || "claude";
-  if (!AGENTS[a] || AGENT_NO_MARK.has(a)) return h("span", { class: `src-dot a-${a}`, "aria-hidden": "true" });
+  if (!AGENTS[a]) return h("span", { class: `src-dot a-${a}`, "aria-hidden": "true" });
   return AGENT_MONO.has(a) ? h("span", { class: `agent-icon mono a-${a}`, "aria-hidden": "true" })
     : h("img", { class: "agent-icon", src: `agent-${a}.svg`, alt: "", "aria-hidden": "true", draggable: "false" });
 }
