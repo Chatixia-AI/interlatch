@@ -170,6 +170,9 @@
   "errMuseNoChats": {
     "message": "このブラウザにはまだ Muse のチャットがありません。muse.ai を開いてサインインしてください"
   },
+  "errOffline": {
+    "message": "$1 に接続できませんでした（オフライン？）。1 分後にもう一度試します"
+  },
   "errSite": {
     "message": "$1 の応答：$2"
   },
