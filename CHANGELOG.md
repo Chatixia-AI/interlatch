@@ -3,6 +3,21 @@
 <!-- Don't add lines here: a pull request puts its line in a new file in changelog.d/ (see changelog.d/README.md),
      and each release moves the files it took into a dated section below. -->
 
+## 0.29.17 (2026-11-30)
+
+- **Web chats after a dropped connection:** when claude.ai, ChatGPT, Hark or Muse doesn't answer the browser extension
+  at all (the connection dropped, the Mac slept), it tries again a few seconds later instead of stopping with "Failed
+  to fetch". If the site still can't be reached, the popup says so in plain words, without the red badge, and tries
+  again a minute later. A tab closed or reloaded in the middle of a sync no longer counts as a failure, or holds up
+  saving that site's chats for 15 minutes ([Saving chats as you use the sites](docs/sources.md#saving-chats-as-you-use-the-sites)).
+  The extension needs version 1.3.1.
+- **Hark and Muse icons:** Hark and Muse sessions now show their own marks, as the other agents do: in the sessions
+  list, the agent filter, Home's Agents card, Sources and the menu-bar panel.
+- **Session start shows what waits on you:** the knowledge digest a new Claude Code session gets now starts with what
+  the last analyzed sessions in the project left waiting on you, such as a pull request to merge, and it is the last
+  thing cut when space is short. Its closing line tells the agent to call `resume` before saying what is latest or
+  pending. In `resume`, the "Not shown here" count of these reads "user to-dos".
+
 ## 0.29.16 (2026-11-30)
 
 - **Muse side chats:** a side chat you open after the extension's first sync is now saved too, even when all its
