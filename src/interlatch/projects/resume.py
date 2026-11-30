@@ -22,7 +22,7 @@ SINCE_ITEMS = 10  # sessions, and lessons, listed under "since your last session
 _CLIENT_NAMES = (("claude", "claude"), ("codex", "codex"), ("copilot", "copilot"), ("visual studio code", "copilot"),
                  ("vscode", "copilot"), ("opencode", "opencode"), ("antigravity", "antigravity"), ("bob", "bob"))
 
-_OPEN, _ASK, _SESSION, _LESSON = "open thread", "question for the user", "session", "lesson"
+_OPEN, _ASK, _SESSION, _LESSON = "open thread", "user to-do", "session", "lesson"
 
 
 def agent_of_client(name: str | None) -> str | None:

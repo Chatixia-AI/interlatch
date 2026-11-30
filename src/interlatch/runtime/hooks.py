@@ -96,9 +96,12 @@ def _project_here(conn, cwd: str) -> str:
 
 
 # What a SessionStart text may hold, least useful to the next agent first: the oldest recent session goes before a
-# teammate's lesson, which goes before a knowledge bullet; within a group the later (weaker) one goes first.
-_SESSION, _TEAM, _NOTE = "session", "teammate lesson", "note"
+# teammate's lesson, which goes before a knowledge bullet, which goes before what recent sessions left waiting on the
+# user (a PR to merge, a release to cut: missing one sends the next agent off with a wrong picture of where things
+# stand); within a group the later (weaker) one goes first.
+_SESSION, _TEAM, _NOTE, _ASK = "session", "teammate lesson", "note", "user to-do"
 STALE_COST = 25  # a note whose files changed since it was learned ranks like one two or three places further down
+ASK_ITEMS = 5  # items waiting on the user listed, from the last analyzed sessions here
 
 
 def _value(group: str, index: int, stage_rank: int = 0) -> int:
@@ -106,6 +109,8 @@ def _value(group: str, index: int, stage_rank: int = 0) -> int:
         return 10 - index
     if group == _TEAM:
         return 75 - 10 * index
+    if group == _ASK:
+        return 300 - 10 * index
     return 100 - 10 * index + stage_rank
 
 
@@ -113,9 +118,11 @@ def _footer(left_out: dict[str, int]) -> str:
     from ..core.budget import counted
 
     tools = "the interlatch MCP tools (search_sessions, search_knowledge, get_session)"
-    if not (left := counted(left_out, (_NOTE, _TEAM, _SESSION))):
-        return f"Use {tools} for details."
-    return f"Not shown here: {left}. Use {tools} to find them and for details."
+    start = ("Before you say what is latest, pending or released, call the interlatch `resume` tool: where the last "
+             "session left off and what other sessions did since.")
+    if not (left := counted(left_out, (_ASK, _NOTE, _TEAM, _SESSION))):
+        return f"{start} Use {tools} for details."
+    return f"Not shown here: {left}. {start} Use {tools} to find them and for details."
 
 
 def build_session_context(cfg, cwd: str) -> str | None:
@@ -133,6 +140,7 @@ def build_session_context(cfg, cwd: str) -> str | None:
     from ..core.util import local_str, one_line
 
     from ..core.profiles import WAITING
+    from ..projects.progress import asks, recent as recent_sessions
     from ..projects.scope import scoped_for
 
     per_section = 6
@@ -198,6 +206,16 @@ def build_session_context(cfg, cwd: str) -> str | None:
                     f"- [{r['kind']}" + (f" · {stage_label(r)}" if r["stage"] in TRUSTED else "") + f"] "
                     f"{one_line(r['title'], 200)}" + (f" (from {', '.join(who)})" if (who := team_from(r)) else "")))
                 for n, r in enumerate(team)]))
+        # what the last analyzed sessions here left waiting on the user, as `resume` lists it; a later session may
+        # have dealt with it, which isn't recorded, so the heading says to check
+        waiting = asks(recent_sessions(conn, cwd, limit=10))
+        if len(waiting) > ASK_ITEMS:
+            left_out[_ASK] = left_out.get(_ASK, 0) + len(waiting) - ASK_ITEMS
+        if waiting:
+            blocks.insert(0, Block("Left waiting on the user by recent sessions here (check: a later one may have done it):", [
+                (_value(_ASK, n), _ASK, redact(f"- {one_line(a['text'], 200)} ({local_str(a['started_at'], '%m-%d')}, "
+                                               f"session `{a['session_id'][:8]}`)"))
+                for n, a in enumerate(waiting[:ASK_ITEMS])]))
         recent = [(_value(_SESSION, n), _SESSION, redact(f"{local_str(r['started_at'], '%m-%d')} "
                                                          f"{one_line(r['title'] or '', 80)} ({r['outcome'] or 'not analyzed'})"))
                   for n, r in enumerate(conn.execute(
