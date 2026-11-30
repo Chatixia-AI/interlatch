@@ -30,7 +30,7 @@ BY_SESSION = ("events", "tool_calls", "session_files", "subagents", "api_calls",
 # read as empty in a scope: another profile's content, made across every profile, or nothing agents need
 DENY = ("analyses", "reviews", "glossary_themes", "machines", "people", "hub_projects", "people_codes", "people_tokens",
         "people_audit", "hub_news", "suggestions", "suggestion_scopes", "project_groups", "project_group_picks",
-        "group_shares", "files_state", "kv", "session_owner")
+        "group_shares", "files_state", "kv", "session_owner", "project_moves")
 # shadowed below with their own filter
 FILTERED = ("sessions", "knowledge", "knowledge_links", "project_kb", "glossary", "glossary_usage", *BY_SESSION)
 # full-text indexes: queried only joined with the table they index

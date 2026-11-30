@@ -123,6 +123,7 @@ def _run_locked(cfg: Config, conn, report: WorkReport, *, session_ids, max_analy
             log.exception("markdown export failed")
     if not session_ids:  # a background or `interlatch work` run, not one asked for specific sessions
         _suggestions(cfg, conn, report)
+        _check_projects(cfg, conn)
 
 
 def _link_chats(conn) -> None:
@@ -146,6 +147,17 @@ def _links(cfg: Config, conn, report: WorkReport) -> None:
     except Exception:  # links must never block analysis
         conn.rollback()
         log.exception("linking lessons failed")
+
+
+def _check_projects(cfg: Config, conn) -> None:
+    """Propose moves for sessions filed under the wrong project (projects/check.py): evidence only, nothing moves."""
+    from ..projects.check import refresh
+
+    try:
+        refresh(cfg, conn)
+    except Exception:  # a proposal must never block analysis
+        conn.rollback()
+        log.exception("the project check failed")
 
 
 def _suggestions(cfg: Config, conn, report: WorkReport) -> None:

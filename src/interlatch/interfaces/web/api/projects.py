@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from datetime import date, timedelta
-from pathlib import Path
+from pathlib import Path, PurePath
 
 from ....projects.chat_links import CONFIRMED_SQL
 from ....analysis.runners.factory import BACKENDS, make_runner
@@ -636,3 +636,35 @@ def git_ignored(root: str, paths: list[str]) -> set[str]:
         log.debug("git check-ignore in %s: %s", root, out.stderr.strip())
         return set()
     return {p for p in out.stdout.split("\0") if p}
+
+
+def project_check(ctx: Context, q: dict) -> dict:
+    """The project check (projects/check.py): moves proposed for sessions filed under the wrong project, with each
+    project's label, and how many there are by status."""
+    from ....projects import check
+    from ....projects.labels import project_labels
+
+    status = q.get("status") if q.get("status") in check.STATUSES else "new"
+    moves = check.list_moves(ctx.conn, status)
+    labels = project_labels(ctx.conn)
+    for m in moves:
+        m["from_label"] = labels.get(m["from_path"] or "") or PurePath(m["from_path"] or "").name
+        m["to_label"] = labels.get(m["to_path"]) or PurePath(m["to_path"]).name
+    return {"moves": moves, "counts": check.counts(ctx.conn)}
+
+
+def action_project_check(ctx: Context, mid: int | None, verb: str) -> tuple[dict, int]:
+    """refresh, or apply / undo / dismiss one move. A refusal is a 400 carrying the reason; an unknown id a 404."""
+    from ....projects import check
+
+    if verb == "refresh":
+        return {"ok": True, **check.refresh(ctx.cfg, ctx.conn)}, 200
+    if mid is None or check.get(ctx.conn, mid) is None:
+        return {"ok": False, "error": tr("no such move")}, 404
+    if verb == "apply":
+        got = check.apply(ctx.cfg, ctx.conn, mid)
+    elif verb == "undo":
+        got = check.undo(ctx.cfg, ctx.conn, mid)
+    else:
+        got = check.dismiss(ctx.conn, mid)
+    return got, 200 if got.get("ok") else 400

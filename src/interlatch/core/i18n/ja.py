@@ -80,6 +80,10 @@ JA: dict[str, str] = {
     "confirmed in {n} sessions across {p} projects": "{p} プロジェクトの {n} セッションで確認",
     "user level": "ユーザーレベル",
     "no such suggestion": "その提案はありません",
+    "no such move": "その移動はありません",
+    "only a proposed move can be applied": "適用できるのは提案中の移動だけです",
+    "only an applied move can be undone": "元に戻せるのは適用済みの移動だけです",
+    "only a proposed move can be dismissed": "却下できるのは提案中の移動だけです",
     "only an applied instruction line can be retired": "取り下げられるのは適用済みの指示行だけです",
     "{hb} of {nb} sessions hit this in the 4 weeks before, {ha} of {na} since":
         "適用前の 4 週間は {nb} セッション中 {hb} 件、適用後は {na} セッション中 {ha} 件で発生",

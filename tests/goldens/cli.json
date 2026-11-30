@@ -2100,7 +2100,107 @@
      "fn": "<fn cmd_projects>"
     },
     "hidden": false,
-    "options": []
+    "options": [],
+    "subcommands": {
+     "commands": {
+      "check": {
+       "aliases": [],
+       "defaults": {
+        "fn": "<fn cmd_projects_check>"
+       },
+       "hidden": false,
+       "options": [
+        {
+         "action": "_StoreAction",
+         "choices": null,
+         "const": null,
+         "default": null,
+         "dest": "apply",
+         "exclusive_group": 0,
+         "help_suppressed": false,
+         "metavar": "ID",
+         "nargs": "+",
+         "option_strings": [
+          "--apply"
+         ],
+         "required": false,
+         "type": null
+        },
+        {
+         "action": "_StoreAction",
+         "choices": null,
+         "const": null,
+         "default": null,
+         "dest": "undo",
+         "exclusive_group": 0,
+         "help_suppressed": false,
+         "metavar": "ID",
+         "nargs": "+",
+         "option_strings": [
+          "--undo"
+         ],
+         "required": false,
+         "type": null
+        },
+        {
+         "action": "_StoreAction",
+         "choices": null,
+         "const": null,
+         "default": null,
+         "dest": "dismiss",
+         "exclusive_group": 0,
+         "help_suppressed": false,
+         "metavar": "ID",
+         "nargs": "+",
+         "option_strings": [
+          "--dismiss"
+         ],
+         "required": false,
+         "type": null
+        },
+        {
+         "action": "_StoreAction",
+         "choices": [
+          "new",
+          "applied",
+          "dismissed",
+          "stale"
+         ],
+         "const": null,
+         "default": "new",
+         "dest": "status",
+         "exclusive_group": null,
+         "help_suppressed": false,
+         "metavar": null,
+         "nargs": null,
+         "option_strings": [
+          "--status"
+         ],
+         "required": false,
+         "type": null
+        },
+        {
+         "action": "_StoreTrueAction",
+         "choices": null,
+         "const": true,
+         "default": false,
+         "dest": "json",
+         "exclusive_group": null,
+         "help_suppressed": false,
+         "metavar": null,
+         "nargs": 0,
+         "option_strings": [
+          "--json"
+         ],
+         "required": false,
+         "type": null
+        }
+       ]
+      }
+     },
+     "dest": "projects_cmd",
+     "required": false
+    }
    },
    "push": {
     "aliases": [],

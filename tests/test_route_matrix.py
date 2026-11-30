@@ -139,6 +139,7 @@ ROUTES: dict[tuple[str, str], Access] = {
     ("GET", "/api/imports"): SIGNED_IN,
     ("GET", "/api/devices"): SIGNED_IN,  # non-admins get it trimmed: test_devices_is_trimmed_for_non_admins
     ("GET", "/api/hubs"): HERE,
+    ("GET", "/api/projects/check"): HERE,
     ("GET", "/api/team-store"): ADMIN,  # admin-only since #156; the matrix found it open
     ("GET", "/api/suggestions"): SIGNED_IN,
     ("GET", "/api/suggestions/unseen"): SIGNED_IN,
@@ -200,6 +201,8 @@ ROUTES: dict[tuple[str, str], Access] = {
     ("POST", "/api/team/accept"): POST_ADMIN.ok(400),  # no such setting
     ("POST", "/api/projects/shared/add"): POST_HERE.ok(400),  # admins too on a dedicated hub (test_dedicated_hub.py)
     ("POST", "/api/projects/shared/remove"): POST_HERE.ok(400),
+    ("POST", "/api/projects/check/refresh"): POST_HERE,
+    **{("POST", f"/api/projects/check/{{n}}/{verb}"): POST_HERE.ok(404) for verb in ("apply", "undo", "dismiss")},  # no such move
     ("POST", "/api/project-groups/save"): POST_ADMIN.ok(400),
     ("POST", "/api/project-groups/delete"): POST_ADMIN,
     ("POST", "/api/project-groups/move"): POST_ADMIN.ok(400),

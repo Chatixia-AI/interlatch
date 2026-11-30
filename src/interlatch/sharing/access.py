@@ -36,7 +36,8 @@ SESSION_PAGE = re.compile(r"/api/sessions/[\w-]+")
 
 # tables whose rows are a session's content or another project's: read as empty
 EMPTY = ("events", "tool_calls", "subagents", "session_files", "artifacts", "analyses", "suggestions",
-         "suggestion_scopes", "reviews", "files_state", "project_groups", "project_group_picks", "group_shares")
+         "suggestion_scopes", "reviews", "files_state", "project_groups", "project_group_picks", "group_shares",
+         "project_moves")
 GLOSSARY = ("glossary", "glossary_usage", "glossary_themes")  # narrowed to their projects (limit())
 
 # sessions columns a limited person sees; the rest read as NULL

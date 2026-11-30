@@ -24,6 +24,7 @@ from functools import lru_cache
 from dataclasses import dataclass, field
 from pathlib import PurePath
 
+from ..core.paths import scratch_folder
 from ..core.util import utcnow_iso
 from .systems import CHAT_SOURCES
 
@@ -74,6 +75,8 @@ class Linker:
                 f"SELECT project_path, MAX(project_name), MAX(started_at) FROM sessions WHERE source NOT IN ({marks}) "
                 f"AND source != 'history' AND project_path IS NOT NULL AND project_path != '' GROUP BY project_path",
                 CHAT_SOURCES):
+            if scratch_folder(path):  # a scratchpad, a test run or the home folder: no chat is about it
+                continue
             p = Project(path, name or PurePath(path).name, last=last or "")
             p.aliases = {a.lower() for a in (p.name, PurePath(path).name) if a}
             self.projects[path] = p
@@ -175,6 +178,12 @@ def link_pending(conn: sqlite3.Connection, ids: list[str] | None = None, *, link
                  limit: int = 5000) -> int:
     """Run the rules on chats not checked at their current version (or `ids`); returns how many got a suggestion."""
     marks = ",".join("?" * len(CHAT_SOURCES))
+    # a rule's link to a folder no chat can be about (rules from before that was known) is checked again
+    gone = [p for (p,) in conn.execute("SELECT DISTINCT link_project FROM sessions WHERE link_by = 'rules' "
+                                       "AND link_project IS NOT NULL") if scratch_folder(p)]
+    if gone:
+        conn.executemany("UPDATE sessions SET link_sig = NULL WHERE link_by = 'rules' AND link_project = ?",
+                         [(p,) for p in gone])
     sql = (f"SELECT id, files_sig, title, project_path FROM sessions WHERE source IN ({marks}) "
            f"AND (link_by IS NULL OR link_by = 'rules') AND (link_sig IS NULL OR link_sig != files_sig)")
     params: list = list(CHAT_SOURCES)

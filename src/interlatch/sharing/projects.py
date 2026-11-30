@@ -153,8 +153,9 @@ def refile(cfg: Config, conn, machine_id: str, folders) -> int:
     folders = list(folders)
     r = ProjectResolver(cfg, conn)
     moved, touched = 0, set()
-    rows = conn.execute("SELECT id, project_path, machine_path, project_dir FROM sessions WHERE machine_id = ?",
-                        (machine_id,)).fetchall()
+    rows = conn.execute("SELECT id, project_path, machine_path, project_dir FROM sessions WHERE machine_id = ? AND id NOT IN "
+                        "(SELECT session_id FROM project_moves WHERE kind = 'session' AND status = 'applied')",
+                        (machine_id,)).fetchall()  # a session you moved yourself stays where you put it
     for row in rows:
         recorded = row["machine_path"] or row["project_path"]
         if not any(under(recorded, f) for f in folders):

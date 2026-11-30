@@ -12,6 +12,7 @@ from ..sharing import news
 from ..core import artifact_records
 from ..core.config import Config
 from ..core.machine import local_machine_id
+from ..projects.check import moved_to
 from .. import __version__
 from ..core.machine import local_machine, platform_label
 from ..core.paths import project_name_for
@@ -125,6 +126,7 @@ def store_parsed(
     recorded_path = ps.project_path or (decode_project_dir(project_dir) if project_dir else None)
     # another computer's folder as this hub files it; this computer's own, under a project set up here if any
     project_path = resolver(cfg, conn).resolve(machine, recorded_path, ps.git_remote)
+    project_path = moved_to(conn, sid) or project_path  # a move you applied in the project check is kept
     excluded = cfg.is_excluded(project_path)
 
     # analysis state machine

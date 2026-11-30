@@ -2805,9 +2805,81 @@ route(/^\/projects$/, async () => {
       h("div", { class: "head-actions" }, viewToggle("projects", mode),
         edit ? h("button", { type: "button", class: "btn", onclick: () => groupDialog(null) }, t("New group")) : null,
         h("a", { class: "btn", href: `#/project?path=${encodeURIComponent("__global__")}` }, t("Global playbook")))),
+    projectCheckCard(),
     groupsCache.length || hubs.length ? [...hubs.map(([hp, ps]) => hubProjectSection(hp, ps, body)),
       ...byGroup(projects, { hub: true }).filter(([g, ps]) => g || ps.length).map(([g, ps]) => groupSection(g, ps, body))] : body(projects));
 });
+
+// The project check (projects/check.py): sessions filed under the wrong project, from where they ran and what they
+// edited. Shown on this computer only (another device is refused), and only when there is something to review.
+const projectCheck = { open: false, status: "new" }; // kept while the page redraws after a move
+async function projectsMoved() { // sessions changed project: the page and the sidebar count again
+  await loadProjects(true);
+  render();
+  if (sbSection === "projects") buildSidebar("projects");
+}
+function projectCheckCard() {
+  const box = h("div");
+  const why = (m) => m.reason === "subfolder" ? t("a folder inside that repository")
+    : m.reason === "worktree" ? t("a worktree of that repository")
+    : t("{n} of {total} edits there", { n: m.evidence.edits, total: m.evidence.total });
+  async function act(m, verb) {
+    const r = await post(`/api/projects/check/${m.id}/${verb}`);
+    if (!r.ok) { toast(r.error || t("That didn't work")); return; }
+    if (verb === "dismiss") { await load(); return; }
+    toast(tn(r.moved, "{n} session filed again", "{n} sessions filed again"));
+    projectsMoved();
+  }
+  async function applyAll(list) {
+    let moved = 0;
+    for (const m of list) {
+      const r = await post(`/api/projects/check/${m.id}/apply`);
+      if (r.ok) moved += r.moved || 0;
+    }
+    toast(tn(moved, "{n} session filed again", "{n} sessions filed again"));
+    projectsMoved();
+  }
+  function row(m) {
+    const what = m.kind === "folder"
+      ? h("span", null, t("Every session in {folder}/", { folder: m.from_label }), " ",
+        h("span", { class: "muted" }, tn(m.evidence.sessions || 0, "({n} session, and later ones)", "({n} sessions, and later ones)")))
+      : h("a", { href: `#/session/${m.session_id}` }, m.evidence.title || m.session_id.slice(0, 8));
+    const files = (m.evidence.files || []).join("\n");
+    return h("tr", null,
+      h("td", { class: "title-cell" }, what),
+      h("td", { class: "nowrap" }, m.from_label, h("span", { class: "muted" }, " → "), h("b", null, m.to_label)),
+      h("td", { class: "muted pcheck-why", title: files || null }, why(m)),
+      h("td", { class: "nowrap num" }, m.status === "applied"
+        ? h("button", { type: "button", class: "btn small", onclick: () => act(m, "undo") }, t("Undo"))
+        : m.status === "dismissed" ? null
+        : [h("button", { type: "button", class: "btn small primary", onclick: () => act(m, "apply") }, t("Move")), " ",
+          h("button", { type: "button", class: "btn small", onclick: () => act(m, "dismiss") }, t("Dismiss"))]));
+  }
+  async function load() {
+    let data;
+    const status = projectCheck.status;
+    try { data = await api("/api/projects/check", { status }); } catch { box.replaceChildren(); return; }
+    const c = data.counts;
+    if (!c.new && !c.applied && !c.dismissed) { box.replaceChildren(); return; }
+    const list = data.moves;
+    const to = {}; // where the proposed ones go, most first
+    for (const m of list) to[m.to_label] = (to[m.to_label] || 0) + (m.kind === "folder" ? m.evidence.sessions || 0 : 1);
+    const gist = Object.entries(to).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([name, n]) => `${n} → ${name}`).join(" · ");
+    const seg = segControl([["new", t("To review ({n})", { n: c.new })], ["applied", t("Moved ({n})", { n: c.applied })],
+      ["dismissed", t("Dismissed ({n})", { n: c.dismissed })]], status, (v) => { projectCheck.status = v; load(); });
+    box.replaceChildren(h("details", { class: "card pcheck", open: projectCheck.open, ontoggle: (e) => { projectCheck.open = e.target.open; } },
+      h("summary", null, icon("right", "pg-caret"), h("h2", null, t("Filed in the wrong project?")),
+        h("span", { class: "muted small" }, status === "new" && list.length
+          ? [tn(list.length, "{n} move to review", "{n} moves to review"), ": ", gist] : t("Nothing to review"))),
+      h("p", { class: "muted small" }, t("Found from where sessions ran and what they edited. Nothing moves until you click Move; a moved session takes its knowledge along and both knowledge bases are rebuilt.")),
+      h("div", { class: "pcheck-tools" }, seg, status === "new" && list.length > 1
+        ? h("button", { type: "button", class: "btn small", onclick: () => applyAll(list) }, t("Move all {n}", { n: list.length })) : null),
+      list.length ? h("div", { class: "pcheck-list" }, h("table", { class: "data" }, h("tbody", null, list.map(row))))
+        : h("p", { class: "muted small" }, t("Nothing here."))));
+  }
+  load();
+  return box;
+}
 
 function weeklyBars(values) { // active time per week, oldest first; hover for the week
   const box = h("div", { class: "wbars", role: "img", "aria-label": t("Active time per week, last 12 weeks") });

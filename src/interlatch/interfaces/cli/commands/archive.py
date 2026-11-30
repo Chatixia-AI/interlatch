@@ -154,6 +154,71 @@ def cmd_projects(args) -> int:
     return 0
 
 
+def _move_ids(conn, values: list[str], status: str) -> list[int]:
+    from ....projects import check
+
+    if [v.lower() for v in values] == ["all"]:
+        return [m["id"] for m in check.list_moves(conn, status)]
+    try:
+        return [int(v) for v in values]
+    except ValueError:
+        raise SystemExit("ids are numbers from `interlatch projects check`, or `all`") from None
+
+
+def cmd_projects_check(args) -> int:
+    import os
+
+    from rich.markup import escape as escape_markup
+    from rich.table import Table
+
+    from ....projects import check
+
+    cfg = load_cfg()
+    conn = open_archive(cfg)
+    console = new_console()
+    for flag, fn, status in (("apply", check.apply, "new"), ("undo", check.undo, "applied"), ("dismiss", None, "new")):
+        values = getattr(args, flag)
+        if not values:
+            continue
+        failed = 0
+        for mid in _move_ids(conn, values, status):
+            got = check.dismiss(conn, mid) if fn is None else fn(cfg, conn, mid)
+            if not got["ok"]:
+                failed += 1
+                console.print(f"[red]#{mid}[/]: {escape_markup(got['error'])}", highlight=False)
+            else:
+                moved = got.get("moved")
+                console.print(f"#{mid}: {flag} done" + (f", {moved} session{'s' if moved != 1 else ''} filed again"
+                                                         if moved is not None else ""), highlight=False)
+        return 1 if failed else 0
+    report = check.refresh(cfg, conn)
+    moves = check.list_moves(conn, args.status)
+    if args.json:
+        print(json.dumps({"report": report, "moves": moves}, ensure_ascii=False, indent=2))
+        return 0
+    if not moves:
+        console.print(f"No {args.status} moves: every session is filed where the evidence says.", highlight=False)
+        return 0
+    t = Table(header_style="bold")
+    for col in ("id", "move", "from", "to", "why"):
+        t.add_column(col, justify="right" if col == "id" else "left", overflow="fold")
+    for m in moves:
+        e = m["evidence"]
+        if m["kind"] == "folder":
+            what = f"every session in {os.path.basename(m['folder'])}/ ({e.get('sessions', 0)})"
+            why = "a folder inside that repository" if m["reason"] == "subfolder" else "a worktree of that repository"
+        else:
+            what = (e.get("title") or m["session_id"][:8])[:70]
+            why = f"{e.get('edits')} of {e.get('total')} edits there"
+        t.add_row(str(m["id"]), escape_markup(what), escape_markup(os.path.basename(m["from_path"] or "")),
+                  escape_markup(os.path.basename(m["to_path"])), why)
+    console.print(t)
+    if args.status == "new":
+        console.print("Apply with `interlatch projects check --apply ID…` (or `all`); "
+                      "`--dismiss ID…` never proposes one again.", highlight=False)
+    return 0
+
+
 def cmd_stats(args) -> int:
     from rich.table import Table
 
@@ -285,8 +350,19 @@ def add_search(sub) -> None:
 
 
 def add_projects(sub) -> None:
-    s = sub.add_parser("projects", help="per-project summary")
+    s = sub.add_parser("projects", help="per-project summary; `projects check`: sessions filed in the wrong project")
     s.set_defaults(fn=cmd_projects)
+    inner = s.add_subparsers(dest="projects_cmd", metavar="[check]")
+    c = inner.add_parser("check", help="sessions filed under the wrong project, from where they ran and what they "
+                                       "edited; nothing moves until you apply a move")
+    act = c.add_mutually_exclusive_group()
+    act.add_argument("--apply", nargs="+", metavar="ID", help="move these (ids from the list, or `all`)")
+    act.add_argument("--undo", nargs="+", metavar="ID", help="put these applied moves back")
+    act.add_argument("--dismiss", nargs="+", metavar="ID", help="never propose these again")
+    c.add_argument("--status", choices=["new", "applied", "dismissed", "stale"], default="new",
+                   help="which moves to list (default: new)")
+    c.add_argument("--json", action="store_true")
+    c.set_defaults(fn=cmd_projects_check)
 
 
 def add_stats(sub) -> None:

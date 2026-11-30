@@ -269,6 +269,8 @@ GET: list[Route] = [
     Route("/api/group/map.excalidraw", ANYONE, _group_map_file),
     Route("/api/group/graph", ANYONE, _group_graph),
     Route("/api/reanalysis", ADMIN_PERSON, lambda h, ctx, m, q: h._json(api.projects.reanalysis(ctx))),
+    # this computer's own sessions, and where they are filed: only from here
+    Route("/api/projects/check", HERE, lambda h, ctx, m, q: h._json(api.projects.project_check(ctx, q))),
     Route("/api/diagram", ANYONE, _diagram),
     # parse_qs has decoded the path already: a second unquote would mangle a literal %
     Route("/api/file", ANYONE, lambda h, ctx, m, q: h._json(
@@ -524,6 +526,10 @@ POST: list[Route] = [
           lambda h, ctx, m, b: h._json({"started": api.knowledge.action_synthesize(ctx, b.get("path") or GLOBAL)})),
     Route(r"/api/knowledge/(\d+)", ANYONE,
           lambda h, ctx, m, b: h._json({"ok": api.knowledge.action_knowledge(ctx, int(m.group(1)), b)})),
+    Route("/api/projects/check/refresh", HERE,
+          lambda h, ctx, m, b: h._json(*api.projects.action_project_check(ctx, None, "refresh"))),
+    Route(r"/api/projects/check/(\d+)/(apply|undo|dismiss)", HERE,
+          lambda h, ctx, m, b: h._json(*api.projects.action_project_check(ctx, int(m.group(1)), m.group(2)))),
     Route("/api/suggestions/seen", ANYONE, _suggestions_seen),
     Route("/api/suggestions/refresh", ANYONE, _suggestions_refresh),
     Route(r"/api/suggestions/(\d+)/(apply|unapply|retire|dismiss|done|edit|move)", ANYONE, lambda h, ctx, m, b: h._json(

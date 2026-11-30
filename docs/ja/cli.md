@@ -12,6 +12,7 @@
 | `interlatch search <words>` | トランスクリプトとナレッジの全文検索（言語を問わず、3 文字以上）。用語集の用語にあたる語は、そのほかの名前でも検索 |
 | `interlatch knowledge [query] [-k gotcha] [-p project]` | 抽出されたナレッジの閲覧。`--relink` で、すべての教訓を、その文中にある用語集の用語とシステムマップの部品に結び付け直します（モデルなし、数秒） |
 | `interlatch projects` / `interlatch stats [--since 30d]` | プロジェクト別と全体の統計 |
+| `interlatch projects check [--apply ID… \| --undo ID… \| --dismiss ID…]` | 別のプロジェクトに入っているセッションを、実行したフォルダーと編集したファイルから見つけます：リポジトリの中のフォルダー、worktree、編集の大半が別のプロジェクトだったセッション。移動を適用するまで何も動きません（`all` ですべて適用）。移動したセッションはナレッジも一緒に移ります。**プロジェクト**ページにも表示 |
 | `interlatch analyze <id> \| --pending [--limit N] [--dry-run] [--backend codex]` | 今すぐ分析（`--dry-run` は要約のサイズを表示するだけで、トークンを使いません。`--backend` はこの実行だけで使うエージェントか[モデルプロバイダー](analysis.md#モデルプロバイダー)を選びます） |
 | `interlatch synthesize [--project P] [--global] [--all]` | ナレッジベースを再構築 |
 | `interlatch export [--full]` | Markdown 保管庫を書き直す |

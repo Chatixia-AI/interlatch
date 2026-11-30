@@ -111,6 +111,7 @@ class ProjectResolver:
         self._folders: dict[str, dict[str, str]] = {}
         self._local: dict[str, str] | None = None
         self._declared: list[str] | None = None
+        self._moved: dict[str, str] | None = None
 
     def repos(self, machine_id: str) -> dict:
         if machine_id not in self._repos:
@@ -162,9 +163,21 @@ class ProjectResolver:
                     self._local[remote] = top  # ordered by use, so the most-used folder wins
         return self._local
 
+    def moved(self, path: str | None) -> str | None:
+        """This computer's folder as an applied project-check move files it (projects/check.py): a folder inside a
+        repository, or a worktree, under the repository's project."""
+        if self._moved is None:
+            from .check import folder_moves
+
+            self._moved = folder_moves(self.conn)
+        if not path or not self._moved:
+            return path
+        folder = max((f for f in self._moved if under(path, f)), key=len, default=None)
+        return self._moved[folder] if folder is not None else path
+
     def resolve(self, machine_id: str | None, path: str | None, remote: str | None = None) -> str | None:
         if not path or not machine_id or machine_id == self.me:
-            return self.project_of(path)
+            return self.project_of(self.moved(path))
         if path_kind(path) in ("drive", "unc"):  # another computer's Windows folder: spelled one way, as its [hub]
             path = normalize_project_path(path)  # folders and left are, so C:\app and c:/app are one project here
         return self.project_of(self._resolve(machine_id, path, remote))

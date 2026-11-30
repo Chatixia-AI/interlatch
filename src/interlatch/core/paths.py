@@ -84,3 +84,31 @@ def project_name_for(path: str | None, project_dir: str | None = None) -> str:
     if project_dir:
         return project_dir.strip("-").split("-")[-1]
     return "unknown"
+
+
+# folders that hold no project of their own: temporary folders (an agent's scratchpad, a test run) and the folders
+# above every project. A session can run there, but it is never what a session or a chat is about.
+def _default_temp_roots() -> list[str]:
+    import tempfile
+
+    roots = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"]
+    try:
+        roots.append(tempfile.gettempdir())
+    except OSError:
+        pass
+    return roots
+
+
+TEMP_ROOTS = _default_temp_roots()  # a test sets its own
+
+
+def scratch_folder(path) -> bool:
+    """`path` is a temporary folder (or inside one), the home folder, or a folder above it (/, /Users, C:\\Users)."""
+    if not is_abs_path(path):
+        return False
+    p = normalize_project_path(path)
+    home = normalize_project_path(str(Path.home()))
+    if p == home or home.startswith(p.rstrip("/") + "/"):
+        return True
+    roots = [normalize_project_path(r) for r in TEMP_ROOTS if is_abs_path(r)]
+    return any(p == r or p.startswith(r.rstrip("/") + "/") for r in roots)

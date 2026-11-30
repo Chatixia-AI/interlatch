@@ -2390,6 +2390,14 @@ table.team-projects td { vertical-align: middle; }
 
 /* your own groups of projects: the Projects page's sections, the sidebar's folds, the move menu and the group dialog */
 .pgroup { margin-top: 18px; }
+.pcheck { margin-top: 14px; }
+.pcheck > summary { list-style: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; cursor: pointer; }
+.pcheck > summary h2 { margin: 0; font-size: 15px; }
+.pcheck[open] > summary .pg-caret { transform: rotate(90deg); }
+.pcheck .pcheck-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.pcheck .pcheck-list { max-height: 420px; overflow: auto; }
+.pcheck td.title-cell { width: 45%; }
+.pcheck td.pcheck-why { min-width: 150px; }
 .pgroup > summary { list-style: none; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 4px 0 10px; cursor: pointer; }
 .pgroup > summary::-webkit-details-marker { display: none; }
 .pgroup > summary h2 { margin: 0; font-size: 16px; }

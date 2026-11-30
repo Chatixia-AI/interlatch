@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 24  # 24: knowledge_links and knowledge.links_hash, the known things each lesson names (knowledge/links.py)
+SCHEMA_VERSION = 25  # 25: project_moves, sessions the project check proposes to file elsewhere (projects/check.py)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS kv (
@@ -460,6 +460,23 @@ CREATE TABLE IF NOT EXISTS suggestion_scopes (
     scope TEXT NOT NULL,                           -- user | project: where you moved it, over the automatic choice
     updated_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS project_moves (     -- the project check (projects/check.py): sessions filed in the wrong project
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,                      -- session:<id> | folder:<path>
+    kind TEXT NOT NULL,                            -- session (one session) | folder (every session in it, and later ones)
+    session_id TEXT,
+    folder TEXT,                                   -- a folder move: the folder whose sessions move
+    from_path TEXT,                                -- the project it is filed under now
+    to_path TEXT NOT NULL,                         -- the project the evidence says
+    reason TEXT NOT NULL,                          -- edits | subfolder | worktree
+    evidence_json TEXT,
+    status TEXT NOT NULL DEFAULT 'new',            -- new | applied | dismissed | stale
+    created_at TEXT,
+    updated_at TEXT,
+    applied_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_project_moves_session ON project_moves(session_id);
 
 CREATE TABLE IF NOT EXISTS artifacts (          -- what a session made (artifacts.py): files, pages, PRs, commits
     id INTEGER PRIMARY KEY,

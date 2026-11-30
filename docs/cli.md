@@ -12,6 +12,7 @@
 | `interlatch search <words>` | Full-text search over transcripts + knowledge (any language, 3+ chars); words that name a glossary term also find its other names |
 | `interlatch knowledge [query] [-k gotcha] [-p project]` | Browse extracted knowledge; `--relink` links every lesson again to the glossary terms and Systems map parts it names (no model, seconds) |
 | `interlatch projects` / `interlatch stats [--since 30d]` | Per-project and overall statistics |
+| `interlatch projects check [--apply ID… \| --undo ID… \| --dismiss ID…]` | Sessions filed under the wrong project, from where they ran and what they edited: a folder inside a repository, a worktree, or a session whose edits landed in another project. Nothing moves until you apply a move (`all` applies every one); a moved session takes its knowledge along. Also on the **Projects** page |
 | `interlatch analyze <id> \| --pending [--limit N] [--dry-run] [--backend codex]` | Analyze now (`--dry-run` shows digest sizes, no tokens spent; `--backend` picks the agent or [model provider](analysis.md#model-providers) for this run only) |
 | `interlatch synthesize [--project P] [--global] [--all]` | Rebuild knowledge bases |
 | `interlatch export [--full]` | Rewrite the Markdown vault |
