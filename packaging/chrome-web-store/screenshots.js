@@ -46,9 +46,11 @@ const SITE = `<!doctype html><title>Chat</title><body style="margin:0;background
   await sw.evaluate(() => chrome.storage.local.set({
     "sync:claude-ai": { lastRun: Date.now() - 120e3, captured: 42, lastSent: Date.now() - 120e3 },
     "sync:chatgpt": { lastRun: Date.now() - 300e3, captured: 17, lastSent: Date.now() - 600e3 },
+    "sync:hark": { lastRun: Date.now() - 240e3, captured: 6, lastSent: Date.now() - 240e3 },
+    "sync:muse": { lastRun: Date.now() - 420e3, captured: 9, lastSent: Date.now() - 900e3 },
   }));
   const popup = await ctx.newPage();
-  await popup.setViewportSize({ width: 340, height: 500 });
+  await popup.setViewportSize({ width: 340, height: 620 });  // four sites
   await popup.addInitScript(() => {
     const send = chrome.runtime.sendMessage.bind(chrome.runtime);
     chrome.runtime.sendMessage = async (m) => (m.type === "status" ? { base: "http://127.0.0.1:11524", ok: true } : send(m));
