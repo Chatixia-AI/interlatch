@@ -96,3 +96,43 @@ def test_fit_drops_the_lowest_value_first_and_on_a_tie_the_later_one():
     # r2 (1) goes first; then r1 and a2 tie at 3, and the later block's r1 goes before a2
     two_out = "Head\nA:\n- a1\n- a2\nleft: 2 sessions"
     assert fit(["Head"], blocks, footer, len(two_out)) == two_out
+
+
+def _left_open(conn, sid: str, started: str, threads: list[str]) -> None:
+    import json
+    conn.execute("INSERT INTO sessions(id, project_path, project_name, started_at, title, outcome, source, agent, "
+                 "analysis_status, open_threads_json) VALUES (?, ?, 'demo-app', ?, 'Fix the sync', 'partial', 'claude', "
+                 "'claude', 'done', ?)", (sid, CWD, started, json.dumps(threads)))
+    conn.commit()
+
+
+def test_what_a_recent_session_left_waiting_on_the_user_is_listed_and_kept_first(synced):
+    """A PR left for the user to merge must reach the next agent even when notes fill the limit: an agent that never
+    saw it reported an older extension version as the latest and released without the PR."""
+    conn, cfg = synced["conn"], synced["cfg"]
+    _many(conn)
+    _left_open(conn, "netfail-1", "2026-09-20T10:00:00Z",
+               ["Merge PR #360 (needs the developer or permission for --admin)", "No test covers lock renewal"])
+    full = build_session_context(cfg, CWD)
+    assert "- Merge PR #360 (needs the developer or permission for --admin) (09-20, session `netfail-`)" in full
+    assert "No test covers lock renewal" not in full, "only what waits on a person, as resume lists it"
+    tight = build_session_context(_limited(cfg, 700), CWD)
+    assert "Merge PR #360" in tight and "Lesson 00" not in tight, "notes go before what waits on the user"
+    assert "call the interlatch `resume` tool" in tight.splitlines()[-1]
+
+
+def test_items_waiting_on_the_user_beyond_the_cap_are_counted(synced):
+    conn, cfg = synced["conn"], synced["cfg"]
+    from interlatch.runtime.hooks import ASK_ITEMS
+    _left_open(conn, "many-asks", "2026-09-20T10:00:00Z", [f"Merge PR #{n}" for n in range(ASK_ITEMS + 2)])
+    text = build_session_context(cfg, CWD)
+    assert sum(line.startswith("- Merge PR #") for line in text.splitlines()) == ASK_ITEMS
+    assert text.splitlines()[-1].startswith("Not shown here: 2 user to-dos.")
+
+
+def test_the_closing_line_points_to_resume_when_nothing_is_left_out(synced):
+    conn, cfg = synced["conn"], synced["cfg"]
+    _note(conn, 1, "The build needs the cache warmed")
+    conn.commit()
+    last = build_session_context(cfg, CWD).splitlines()[-1]
+    assert last.startswith("Before you say what is latest") and "`resume`" in last
