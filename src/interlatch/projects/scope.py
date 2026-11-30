@@ -83,11 +83,16 @@ def scope(conn: sqlite3.Connection, owner: str) -> None:
     # teammates' lessons from this owner's hub only (sharing.pull.team_prefix: "team:<id>" Personal's hub's,
     # "team:<profile>:<id>" a named profile's), filed under this owner's projects
     team = "fingerprint GLOB 'team:[0-9]*'" if owner == PERSONAL else f"fingerprint LIKE {_q(f'team:{owner}:%')}"
+    # ... filed under the folder added to the hub project, which may hold the owner's sessions only in folders below it
+    # (sharing.pull.apply_team_lessons): the owner's when theirs are at or under it and no other owner's are
+    under = "(s.project_path = k.project_path OR substr(s.project_path, 1, length(k.project_path) + 1) = k.project_path || '/')"
+    team_place = (f"EXISTS (SELECT 1 FROM main.sessions s WHERE s.id IN ({owned}) AND {under}) AND NOT EXISTS "
+                  f"(SELECT 1 FROM main.sessions s WHERE s.id IN ({others}) AND {under})")
     personal_extra = "OR (session_id IS NULL AND project_path IS NULL AND source != 'team') " \
         if owner == PERSONAL else ""  # your own notes about no project
-    conn.execute("CREATE TEMP VIEW knowledge AS SELECT * FROM main.knowledge WHERE "
+    conn.execute("CREATE TEMP VIEW knowledge AS SELECT * FROM main.knowledge k WHERE "
                  f"(session_id IN ({owned})) OR (session_id IS NULL AND source != 'team' AND project_path IN ({paths})) "
-                 f"OR (source = 'team' AND session_id IS NULL AND {team} AND project_path IN ({paths})) "
+                 f"OR (source = 'team' AND session_id IS NULL AND {team} AND {team_place}) "
                  f"{personal_extra}")
     conn.execute("CREATE TEMP VIEW knowledge_links AS SELECT * FROM main.knowledge_links WHERE knowledge_id IN "
                  "(SELECT id FROM temp.knowledge)")

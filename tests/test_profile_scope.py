@@ -213,6 +213,29 @@ def test_tables_agents_dont_need_read_as_empty(profiled, monkeypatch):
     assert conn.execute("SELECT COUNT(*) FROM reviews").fetchone()[0] == 1  # the archive itself is untouched
 
 
+def _team_lesson(conn, path: str, word: str, fingerprint: str) -> None:
+    conn.execute("INSERT INTO knowledge(session_id, project_path, project_name, kind, title, body, scope, confidence, "
+                 "source, fingerprint, created_at, updated_at, status) VALUES (NULL, ?, 'p', 'gotcha', ?, 'body', "
+                 "'project', 'high', 'team', ?, '2026-09-20', '2026-09-20', 'active')",
+                 (path, f"{word} teammate lesson", fingerprint))
+
+
+def test_teammates_lessons_filed_above_the_owners_sessions_are_seen(profiled, monkeypatch):
+    """The pull files a hub project's lessons under the folder added to it, which may hold your sessions only in
+    folders below it: they are yours unless another owner's sessions are there too."""
+    conn = profiled["conn"]
+    conn.execute("UPDATE sessions SET project_path = ? WHERE id = ?", (MINE + "/verify", MINE_SID))
+    _team_lesson(conn, MINE, "TEAM_ABOVE", "team:7")  # holds Personal's session below it
+    _team_lesson(conn, MINE + "/verify", "TEAM_AT", "team:8")  # where Personal's session is
+    _team_lesson(conn, str(Path(MINE).parent), "TEAM_SHARED", "team:9")  # holds Acme's session too
+    _team_lesson(conn, MINE, "TEAM_OTHER_HUB", f"team:{profiled['acme'].id}:10")  # another profile's hub sent it
+    conn.commit()
+    text = _tools(profiled["cfg"], monkeypatch, MINE + "/verify").search_knowledge("teammate")
+    assert "TEAM_ABOVE" in text and "TEAM_AT" in text, text
+    assert "TEAM_SHARED" not in text and "TEAM_OTHER_HUB" not in text
+    assert "TEAM_" not in _tools(profiled["cfg"], monkeypatch, CWD).search_knowledge("teammate")
+
+
 def test_an_agent_sees_the_links_of_its_own_lessons_only(profiled, monkeypatch):
     conn = profiled["conn"]
     for word in ("ACME_CANARY", "PERSONAL_CANARY"):
