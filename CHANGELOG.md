@@ -3,6 +3,11 @@
 <!-- Don't add lines here: a pull request puts its line in a new file in changelog.d/ (see changelog.d/README.md),
      and each release moves the files it took into a dated section below. -->
 
+## 0.29.16 (2026-11-30)
+
+- **Muse side chats:** a side chat you open after the extension's first sync is now saved too, even when all its
+  messages are older than that sync ([Muse](docs/sources.md#muse)).
+
 ## 0.29.15 (2026-11-28)
 
 - **Muse:** the browser extension also saves your [Muse](https://muse.ai) chats, from the copy the muse.ai page keeps in
