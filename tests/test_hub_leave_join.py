@@ -198,7 +198,7 @@ def test_leave_a_then_join_b_sends_b_nothing_of_a(tmp_path, monkeypatch):
         spoke = _spoke(tmp_path, monkeypatch)
         set_config_value(spoke, "hub", "share", '"everything"')
         assert main(["hub", "leave"]) == 0
-        assert main(["hub", "join", b_url, "--token", b_token, "--no-push"]) == 0
+        assert main(["hub", "join", b_url, f"--token={b_token}", "--no-push"]) == 0  # "=": a random token can start with "-"
         spoke = load_config(spoke.home)
         assert spoke.hub_url == b_url and not spoke.hub_folders and not spoke.hub_left
         report = push(spoke)
