@@ -144,6 +144,7 @@ kbd { font: 500 10.5px/1 var(--mono); color: var(--muted); border: 1px solid var
 .agent .glyph.a-copilot { --mark: url(agent-copilot.svg); }
 .agent .glyph.a-chatgpt { --mark: url(agent-chatgpt.svg); }
 .agent .glyph.a-opencode { --mark: url(agent-opencode.svg); }
+.agent .glyph.a-hark { --mark: url(agent-hark.svg); }
 .row-main { display: flex; flex-direction: column; min-width: 0; }
 .row-title { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-meta { display: flex; align-items: center; gap: 5px; min-width: 0; margin-top: 1px; font-size: 11.5px;
