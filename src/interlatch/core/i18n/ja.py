@@ -279,6 +279,7 @@ JA: dict[str, str] = {
     "SessionStart hook adds the project's knowledge base to new sessions":
         "SessionStart フックが新しいセッションにプロジェクトのナレッジベースを加えます",
     "{manager}, every 15 minutes": "{manager}、15 分ごと",
+    "Interlatch app, every 15 minutes while it is open": "Interlatch アプリ、開いている間は 15 分ごと",
     "{n} older sessions recovered (prompt history / Codex imports)": "以前のセッションを {n} 件復元しました（プロンプト履歴、Codex の取り込み）",
     "not available: Codex allows one notify program and it is used by {owner}; sessions are picked up by the 15-minute sync":
         "使えません。Codex の notify プログラムは 1 つだけで、{owner} が使っています。セッションは 15 分ごとの同期で取り込みます",

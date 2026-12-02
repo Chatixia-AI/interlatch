@@ -991,6 +991,7 @@ window.INTERLATCH_JA = {
   "archives + ingests each session as it ends": "各セッションの終了時にアーカイブして取り込み",
   "Background agent": "バックグラウンドのエージェント",
   "runs every 15 min · {n} runs · last exit {code}": "15 分ごとに実行 · 実行 {n} 回 · 最後の終了コード {code}",
+  "the Interlatch app syncs every 15 min while it is open": "Interlatch アプリが開いている間、15 分ごとに同期します",
   "not loaded": "読み込まれていません",
   "MCP server registered": "MCP サーバーを登録済み",
   "Claude Code can search this vault": "Claude Code がこのアーカイブを検索できます",

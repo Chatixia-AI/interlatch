@@ -661,9 +661,61 @@ def launchd_status(label: str = LAUNCHD_LABEL) -> dict:
     return info
 
 
-def background_status() -> dict:
-    """The background sync agent's state, whichever service manager runs it."""
-    return launchd_status(LAUNCHD_LABEL)
+def background_status(cfg: Config | None = None) -> dict:
+    """The background sync's state: the agent a service manager runs, or else Interlatch.app's own sync (`by: app`),
+    which the app runs every 15 minutes while it is open, with no agent installed."""
+    info = launchd_status(LAUNCHD_LABEL)
+    if not info.get("loaded") and app_running(cfg.locks_dir if cfg else None):
+        return {"installed": True, "loaded": True, "by": "app"}
+    return info
+
+
+APP_LOCK = "app.lock"  # held by Interlatch.app (or `interlatch app`) while it runs, with its process id inside
+
+
+def app_running(locks_dir: Path | None = None) -> bool:
+    """Interlatch.app is running: the process whose id is in its lock file is alive and still holds the lock."""
+    if platform.system() != "Darwin":
+        return False
+    import fcntl
+
+    from ..core.config import interlatch_home
+
+    path = (locks_dir or interlatch_home() / "locks") / APP_LOCK
+    try:
+        pid = int(path.read_text().strip() or 0)
+    except (OSError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False  # the app quit (the file keeps its id)
+    except PermissionError:
+        pass  # alive, but another user's: the lock says whether it is the app
+    try:
+        with open(path, "rb") as fh:  # only asked when that process is alive, so a starting app rarely meets it
+            try:
+                fcntl.flock(fh, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(fh, fcntl.LOCK_UN)
+    except OSError:
+        return False
+    return False  # the id was reused by another process
+
+
+def mark_installed(conn) -> bool:
+    """Remember when Interlatch was set up here: with analysis.backfill off, only sessions started since then are
+    analyzed. `interlatch install` and the app's first launch both set it. True when this call set it."""
+    from ..storage.kv import kv_get, kv_set
+
+    if kv_get(conn, "installed_at"):
+        return False
+    kv_set(conn, "installed_at", utcnow_iso())
+    conn.commit()
+    return True
 
 
 def agent_path(label: str) -> Path | str:
