@@ -26,7 +26,8 @@ def pypi(monkeypatch, env):
         return io.BytesIO(json.dumps({"info": {"version": state["latest"]}}).encode())
 
     monkeypatch.setattr(update, "urlopen", fake_urlopen)
-    monkeypatch.setattr(notify, "post", lambda title, message: state["posted"].append((title, message)) or state["can_post"])
+    monkeypatch.setattr(notify, "announce", lambda cfg, title, kind: state["posted"].append(
+        (title, notify.how_to_update(cfg, kind))) or state["can_post"])
     env["cfg"].update_notify = True
     state["conn"] = connect(env["cfg"].db_path)
     return state
@@ -179,3 +180,47 @@ def test_install_does_not_ask_without_the_background_sync_or_a_terminal(setup, m
     assert _run(monkeypatch, {"Open": "n"}, "--no-launchd") == []
     assert main(["install", "--exe", "/opt/bin/chronicle", "--no-sync", "--yes"]) == 0
     assert not load_config(setup["home"]).update_notify
+
+
+class _Ran:
+    def __init__(self, stdout="", returncode=0):
+        self.calls, self.stdout, self.returncode = [], stdout, returncode
+
+    def __call__(self, cmd, **kw):
+        self.calls.append(cmd)
+        return type("R", (), {"returncode": self.returncode, "stdout": self.stdout, "stderr": "boom"})()
+
+
+@pytest.mark.parametrize("pressed, opens", [(notify.OPEN_BUTTON + "\n", True), (notify.LATER_BUTTON + "\n", False),
+                                            ("\n", False)])
+def test_mac_release_dialog_opens_the_updates_page(monkeypatch, pressed, opens):
+    """#339: a notification posted through osascript opened Script Editor when clicked; the dialog's button opens
+    Status › Updates. "Later", or no answer within the minute, opens nothing."""
+    ran = _Ran(stdout=pressed)
+    monkeypatch.setattr("subprocess.run", ran)
+    target = ["open", "http://127.0.0.1:11524/#/status?focus=updates"]
+    assert notify.release_dialog('Interlatch "9.9" is available', "run: a\\b", target)
+    script = ran.calls[0]
+    assert script[:2] == ["osascript", "-e"] and "giving up after 60" in script[2]
+    assert script[3:] == ['Interlatch "9.9" is available', "run: a\\b"]  # arguments, never inside the script
+    assert ran.calls[1:] == ([target] if opens else [])
+
+
+def test_mac_release_dialog_that_could_not_show(monkeypatch):
+    ran = _Ran(returncode=1)
+    monkeypatch.setattr("subprocess.run", ran)
+    assert not notify.release_dialog("T", "M", ["open", "x"]) and len(ran.calls) == 1
+
+
+def test_a_release_is_a_dialog_on_mac_and_a_notification_elsewhere(env, monkeypatch):
+    cfg, asked, posted = env["cfg"], [], []
+    monkeypatch.setattr(notify, "release_dialog", lambda title, message, target: asked.append((title, target)) or True)
+    monkeypatch.setattr(notify, "post", lambda title, message: posted.append(title) or True)
+    monkeypatch.setattr("platform.system", lambda: "Darwin")
+    assert notify.announce(cfg, "Interlatch 9.9 is available", "uv")
+    assert notify.announce(cfg, "Interlatch 9.9 is available", "app")
+    assert asked == [("Interlatch 9.9 is available", ["open", f"http://127.0.0.1:{cfg.server_port}/#/status?focus=updates"]),
+                     ("Interlatch 9.9 is available", ["open", "-b", "com.interlatch.app"])]
+    monkeypatch.setattr("platform.system", lambda: "Linux")
+    assert notify.announce(cfg, "Interlatch 9.9 is available", "uv") and posted == ["Interlatch 9.9 is available"]
+    assert len(asked) == 2
