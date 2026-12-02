@@ -5,7 +5,7 @@ name: Release
 # latest vX.Y.Z tag, runs the tests, creates the tag and the GitHub release (its notes are the changelog.d/ files
 # added since the previous tag), publishes interlatch to PyPI (trusted publishing, no token), publishes the hub's
 # image ghcr.io/chatixia-ai/interlatch-hub (docker/, built from that PyPI release; also as chronicle-hub, its name
-# before the rename), attaches Interlatch-X.Y.Z-arm64.dmg, publishes the VS Code extension when its own version went
+# before the rename), updates the MCP Registry listing (server.json), attaches Interlatch-X.Y.Z-arm64.dmg, publishes the VS Code extension when its own version went
 # up (the vscode job says what it needs), and opens a pull request that moves those files' lines into CHANGELOG.md
 # under "## X.Y.Z (date)". The next release doesn't wait for that pull request: a file merged after the tag is
 # simply new since it.
@@ -188,6 +188,57 @@ jobs:
             ${{ env.OLD_IMAGE }}:${{ needs.plan.outputs.version }}
             ${{ env.OLD_IMAGE }}:latest
           push: true
+
+  mcp-registry:
+    # The official MCP Registry (registry.modelcontextprotocol.io) lists the MCP server as io.github.Chatixia-AI/interlatch,
+    # from server.json. It checks that the PyPI release's description (README.md) carries the matching
+    # "mcp-name:" comment, so this runs once PyPI serves the release. Sign-in is GitHub OIDC: no token or secret.
+    needs: [plan, pypi]
+    if: ${{ !cancelled() && needs.pypi.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read   # checkout
+      id-token: write  # OIDC sign-in to the MCP Registry
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+      MCP_PUBLISHER_VERSION: v1.8.1  # pinned on purpose; its Sigstore bundle is verified below
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: v${{ needs.plan.outputs.version }}
+          persist-credentials: false
+      - name: Wait until PyPI serves the release
+        run: |
+          for _ in $(seq 1 30); do
+            if python3 -m pip download --quiet --no-deps --no-cache-dir --dest "$RUNNER_TEMP/probe" \
+                "interlatch==$VERSION"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::PyPI does not serve interlatch $VERSION after 5 minutes"
+          exit 1
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6  # v4.1.2
+      - name: Download and verify mcp-publisher
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+      - name: Stamp the release's version into server.json
+        run: |
+          jq --arg v "$VERSION" '.version = $v | .packages[0].version = $v' server.json > "$RUNNER_TEMP/server.json"
+          mv "$RUNNER_TEMP/server.json" server.json
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish
 
   vscode:
     # The VS Code extension (vscode-extension/): Chatixia-AI.interlatch on the Marketplace, and on Open VSX for the

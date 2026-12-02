@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Chatixia-AI/interlatch",
+  "title": "Interlatch",
+  "description": "Shared memory for coding agents: search past sessions and the lessons learned in them.",
+  "websiteUrl": "https://interlatch.com",
+  "repository": {
+    "url": "https://github.com/Chatixia-AI/interlatch",
+    "source": "github"
+  },
+  "version": "0.29.18",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "interlatch",
+      "version": "0.29.18",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}
