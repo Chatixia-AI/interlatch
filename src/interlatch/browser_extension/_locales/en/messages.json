@@ -283,5 +283,68 @@
   },
   "wlPrivacy": {
     "message": "Privacy details"
+  },
+  "askTitle": {
+    "message": "Ask Interlatch"
+  },
+  "askOpenTitle": {
+    "message": "Look something up in your Interlatch archive and put it into this chat"
+  },
+  "askClose": {
+    "message": "Close"
+  },
+  "askPlaceholder": {
+    "message": "Keywords, e.g. release steps"
+  },
+  "askSearch": {
+    "message": "Search"
+  },
+  "askSearching": {
+    "message": "Searching…"
+  },
+  "askFound": {
+    "message": "$1 found. Tick what Muse should know."
+  },
+  "askNothing": {
+    "message": "Nothing in your archive matches. Try other keywords."
+  },
+  "askOff": {
+    "message": "Ask Interlatch is off. Turn it on in the extension's settings."
+  },
+  "askFailed": {
+    "message": "Something went wrong. Try again."
+  },
+  "askPicked": {
+    "message": "$1 ticked"
+  },
+  "askCopy": {
+    "message": "Copy"
+  },
+  "askCopied": {
+    "message": "Copied. Paste it into the chat."
+  },
+  "askInsert": {
+    "message": "Insert"
+  },
+  "askInsertTitle": {
+    "message": "Put what you ticked into the chat box. Nothing is sent until you send it."
+  },
+  "askNoBox": {
+    "message": "No chat box found, so it's copied instead. Paste it into the chat."
+  },
+  "askNote": {
+    "message": "What you insert goes to Muse, and so to Meta, when you send it."
+  },
+  "askHeader": {
+    "message": "Context from my Interlatch archive:"
+  },
+  "askSession": {
+    "message": "session"
+  },
+  "askLabel": {
+    "message": "Ask Interlatch on muse.ai"
+  },
+  "askLabelTitle": {
+    "message": "A button on muse.ai to search your archive and put what you pick into the chat"
   }
 }

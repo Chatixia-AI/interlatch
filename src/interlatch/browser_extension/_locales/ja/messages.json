@@ -283,5 +283,68 @@
   },
   "wlPrivacy": {
     "message": "プライバシーの詳細"
+  },
+  "askTitle": {
+    "message": "Interlatch に聞く"
+  },
+  "askOpenTitle": {
+    "message": "Interlatch のアーカイブから探して、このチャットに入れます"
+  },
+  "askClose": {
+    "message": "閉じる"
+  },
+  "askPlaceholder": {
+    "message": "キーワード(例: リリース 手順)"
+  },
+  "askSearch": {
+    "message": "検索"
+  },
+  "askSearching": {
+    "message": "検索中…"
+  },
+  "askFound": {
+    "message": "$1 件見つかりました。Muse に伝えるものにチェックを入れてください。"
+  },
+  "askNothing": {
+    "message": "一致するものがありません。別のキーワードを試してください。"
+  },
+  "askOff": {
+    "message": "「Interlatch に聞く」はオフです。拡張機能の設定でオンにしてください。"
+  },
+  "askFailed": {
+    "message": "うまくいきませんでした。もう一度お試しください。"
+  },
+  "askPicked": {
+    "message": "$1 件を選択"
+  },
+  "askCopy": {
+    "message": "コピー"
+  },
+  "askCopied": {
+    "message": "コピーしました。チャットに貼り付けてください。"
+  },
+  "askInsert": {
+    "message": "挿入"
+  },
+  "askInsertTitle": {
+    "message": "選んだものをチャット欄に入れます。送信するまでは送られません。"
+  },
+  "askNoBox": {
+    "message": "チャット欄が見つからないため、コピーしました。チャットに貼り付けてください。"
+  },
+  "askNote": {
+    "message": "挿入したものは、送信すると Muse(Meta)に渡ります。"
+  },
+  "askHeader": {
+    "message": "Interlatch のアーカイブからの参考情報:"
+  },
+  "askSession": {
+    "message": "セッション"
+  },
+  "askLabel": {
+    "message": "muse.ai で Interlatch に聞く"
+  },
+  "askLabelTitle": {
+    "message": "muse.ai にボタンを表示し、アーカイブを検索して選んだものをチャットに入れます"
   }
 }

@@ -7,7 +7,8 @@ once a real install from the store has worked.
 **Status:** 1.2.0 (adds hark.com) published as Unlisted by 2026-11-30; 1.1.0 was the first (2026-11-02). Next upload:
 1.3.1 (Interlatch 0.29.17), which adds muse.ai (a new host permission, so its review can take longer) and retries a
 request a site didn't answer. The text and screenshots below are 1.3.1's (screenshots retaken 2026-12-01 with all four
-sites). Item ID
+sites). After it: 1.4.0 adds Ask Interlatch on muse.ai (no new permission; the single purpose, host justification and
+privacy policy mention it). Item ID
 `dfoaabcfgmpgkfjaemipocpjhmenlheb`, listing <https://chromewebstore.google.com/detail/dfoaabcfgmpgkfjaemipocpjhmenlheb>.
 The dashboard's guide and the docs install from the store now, so a change to `src/interlatch/browser_extension/`
 reaches users only once a new version is uploaded and approved here; an Interlatch release alone updates only copies
@@ -81,7 +82,7 @@ real chats or other companies' pages appear.
 **Single purpose:**
 
 ```text
-Saves the user's own claude.ai, ChatGPT, Hark and Muse chats into the Interlatch app on the user's computer, so they can search them and find them again.
+Saves the user's own claude.ai, ChatGPT, Hark and Muse chats into the Interlatch app on the user's computer, so they can search them and find them again, including from a Muse chat (optional Ask Interlatch panel on muse.ai).
 ```
 
 **Justification for `storage`:**
@@ -93,7 +94,7 @@ Keeps the extension's settings (dashboard port, Paused, first-sync range, whethe
 **Host permission justification** (one box, for the sites and the dashboard together):
 
 ```text
-https://claude.ai/*, https://chatgpt.com/*, https://hark.com/* and https://muse.ai/*: reading the user's chats on these four sites is the extension's purpose. It asks each site for the chats that changed (on muse.ai it reads the copy of the chats the site's page keeps in the browser), from a tab where the user is already signed in, as the site's own page does, and shows a small message on the page saying that it's saving, with a Pause button. It runs on no other sites.
+https://claude.ai/*, https://chatgpt.com/*, https://hark.com/* and https://muse.ai/*: reading the user's chats on these four sites is the extension's purpose. It asks each site for the chats that changed (on muse.ai it reads the copy of the chats the site's page keeps in the browser), from a tab where the user is already signed in, as the site's own page does, and shows a small message on the page saying that it's saving, with a Pause button. On muse.ai only, if the user turns on Ask Interlatch in the extension's settings (off by default), it also shows a panel to search the user's Interlatch archive and insert what the user ticks into the chat box. It runs on no other sites.
 
 http://127.0.0.1/*: the only place the extension sends anything, the Interlatch dashboard, an app on the user's own computer. A page on https can't call it, so the service worker does. The port is the user's setting (11524 by default), so no single port can be named. Nothing leaves the computer on this connection, which is why it is plain HTTP.
 ```

@@ -54,6 +54,43 @@ async function status() {
   }
 }
 
+/* Ask Interlatch: ask.js, in a muse.ai tab, looks something up in your archive and puts what you tick into the chat.
+Only from a tab of a site in ASK, only while Ask Interlatch is on in the popup (off until you turn it on). The answer
+goes back to that tab's content script, which the page's own scripts can't reach. Teammates' lessons (source "team",
+from a team hub) are left out: they aren't only yours to hand to another company. */
+const ASK = ["muse.ai"];
+const BODY = 1500; // characters of one item: enough to be useful in a chat, short enough to tick a few
+const plain = (s) => String(s || "").replace(/[«»]/g, ""); // the search marks what matched with « »
+const cut = (s) => {
+  const text = plain(s).replace(/\n{3,}/g, "\n\n").trim();
+  return text.length > BODY ? `${text.slice(0, BODY).trimEnd()}…` : text;
+};
+
+async function ask(q) {
+  const base = await dashboard();
+  let res;
+  try {
+    res = await fetch(`${base}/api/search?q=${encodeURIComponent(q.slice(0, 200))}`, {
+      headers: { "X-Interlatch": "1" }, signal: AbortSignal.timeout(WAIT) });
+  } catch (e) {
+    return { ok: false, error: e?.name === "TimeoutError" ? t("errTimeout", base) : t("errNotRunning", base) };
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) return { ok: false, error: body.error || t("errAnswered", res.status) };
+  const lessons = (body.knowledge || []).filter((k) => k.source !== "team").slice(0, 8).map((k) => ({
+    kind: k.kind || "note", title: plain(k.title).trim(), project: k.project_name || "", text: cut(k.body) }));
+  const sessions = (body.sessions || []).slice(0, 6).map((s) => ({
+    kind: "session", title: plain(s.title).trim(), project: s.project_name || "", date: String(s.started_at || "").slice(0, 10),
+    text: cut(plain(s.summary).replace(/^…|…$/g, "").replace(/\s+/g, " ")) }));
+  return { ok: true, items: [...lessons, ...sessions].filter((it) => it.title || it.text) };
+}
+
+async function askAllowed(sender) {
+  let host = "";
+  try { host = new URL(sender.url || sender.tab?.url || "").hostname; } catch { return false; }
+  return ASK.includes(host) && !!(await chrome.storage.local.get("ask")).ask;
+}
+
 // The toolbar icon says what's happening on this tab: a pause sign where nothing is read (the default, and on a site while
 // Paused), in colour on a site. A red ! while a site's chats aren't being saved shows on every tab; a green check, while
 // they are and the dashboard answers, only on a tab of a site, because on the others it would sit on the pause sign.
@@ -112,6 +149,10 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   }
   if (msg?.type === "reachable" && sender.tab) { // capture.js, before it says chats are being saved
     status().then((r) => reply(!!r.ok));
+    return true;
+  }
+  if (msg?.type === "ask" && sender.tab && typeof msg.q === "string" && msg.q.trim()) {
+    askAllowed(sender).then((yes) => (yes ? ask(msg.q.trim()) : { ok: false, off: true })).then(reply);
     return true;
   }
   if (msg?.type === "status" && !sender.tab) {

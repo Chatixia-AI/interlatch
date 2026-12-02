@@ -111,13 +111,14 @@ def test_the_shipped_manifest():
     assert manifest["host_permissions"] == ["http://127.0.0.1/*"] and manifest["permissions"] == ["storage"]
     assert manifest["content_scripts"][0]["matches"] == ["https://claude.ai/*", "https://chatgpt.com/*", "https://hark.com/*", "https://muse.ai/*"]
     assert manifest["content_scripts"][0]["js"] == ["overlay.js", "capture.js"]  # capture.js calls the overlay
+    assert manifest["content_scripts"][1] == {"matches": ["https://muse.ai/*"], "js": ["ask.js"], "run_at": "document_idle"}
     # the toolbar icon: a pause sign by default, and background.js puts the colour one on a tab of one of the sites
     assert set(manifest["action"]["default_icon"].values()).isdisjoint(manifest["icons"].values())
     background = (browser_extension.BUNDLED / "background.js").read_text(encoding="utf-8")
     icons = set(re.findall(r'"(icon[\w-]*\.png)"', background))
     assert icons == {*manifest["action"]["default_icon"].values(), "icon-16.png", "icon-32.png"}
     assert all((browser_extension.BUNDLED / f).is_file() for f in icons)
-    for f in ("background.js", "overlay.js", "capture.js", "popup.html", "popup.js", "popup.css", "welcome.html", "welcome.js",
+    for f in ("background.js", "overlay.js", "capture.js", "ask.js", "popup.html", "popup.js", "popup.css", "welcome.html", "welcome.js",
               "welcome.css", "plex-sans-400.woff2",
               "plex-sans-600.woff2", "plex-mono-400.woff2", f"_locales/{manifest['default_locale']}/messages.json",
               *manifest["icons"].values(), *manifest["action"]["default_icon"].values()):
@@ -142,7 +143,7 @@ def test_every_word_the_extension_uses_has_a_message():
     used = set()
     for page in ("popup.html", "welcome.html"):
         used |= set(re.findall(r'data-i18n(?:-title|-label)?="(\w+)"', (root / page).read_text(encoding="utf-8")))
-    for script in ("popup.js", "welcome.js", "background.js", "capture.js"):
+    for script in ("popup.js", "welcome.js", "background.js", "capture.js", "ask.js"):
         source = (root / script).read_text(encoding="utf-8")
         used |= set(re.findall(r'\bt\(\s*"(\w+)"', source))
         for pair in re.findall(r'\bt\([^"]*\?\s*"(\w+)"\s*:\s*"(\w+)"', source):
@@ -150,7 +151,7 @@ def test_every_word_the_extension_uses_has_a_message():
     popup = (root / "popup.js").read_text(encoding="utf-8")
     for table in re.findall(r"const (?:TITLES|DETAILS) = \{(.*?)\};", popup, re.S):
         used |= set(re.findall(r':\s*"(\w+)"', table))
-    assert used >= {"stInstall", "stStopped", "stSaving", "siteSlowed", "siteNotYetOff", "errNotRunning", "ovSavedMany", "wlStart", "ovNoticePaused"}  # the search found them
+    assert used >= {"stInstall", "stStopped", "stSaving", "siteSlowed", "siteNotYetOff", "errNotRunning", "ovSavedMany", "wlStart", "ovNoticePaused", "askHeader", "askLabel"}  # the search found them
     assert not used - _messages("en").keys()
 
 
@@ -433,6 +434,112 @@ const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) 
   await settle();
   assert.deepEqual(badges, ['✓']);
 })().catch((e) => { console.error(e); process.exit(1); });
+"""
+    result = subprocess.run([NODE, "-e", script, str(browser_extension.BUNDLED)], capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
+# background.js as a tab's message reaches it, with the dashboard's /api/search answering `found`
+ASK = r"""
+const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
+const store = {}, heard = [], asked = [];
+const on = { addListener() {} };
+const chrome = {
+  i18n: { getMessage: (k, subs) => [k, ...(subs || [])].join(' ') },
+  storage: { onChanged: on, local: {
+    get: async (k) => Object.fromEntries([k].flat().filter((n) => n in store).map((n) => [n, store[n]])),
+    set: async (v) => { Object.assign(store, v); },
+  } },
+  runtime: { onStartup: on, onInstalled: on, onMessage: { addListener: (f) => heard.push(f) } },
+};
+const found = { sessions: [{ title: 'Release «0.29.17»', project_name: 'interlatch', started_at: '2026-11-30T10:00:00Z',
+                             summary: '…ran the «release» workflow\n and   upgraded…' }],
+                knowledge: [{ kind: 'fix', title: 'Retry «uv» upgrade', project_name: 'interlatch', body: 'x'.repeat(2000), source: 'analysis' },
+                            { kind: 'fact', title: "A teammate's lesson", body: 'theirs', source: 'team' }] };
+const fetch = async (url, opts) => { asked.push([url, opts.headers]); return { ok: true, json: async () => found }; };
+vm.runInNewContext(fs.readFileSync(process.argv[1] + '/background.js', 'utf8'),
+                   { chrome, fetch, URL, encodeURIComponent, AbortSignal: { timeout() {} }, Object, Number, String, Promise });
+const ask = (q, url) => new Promise((reply) => { heard[0]({ type: 'ask', q }, { tab: { id: 1, url }, url }, reply); })
+  .then((r) => JSON.parse(JSON.stringify(r)));  // background.js's objects are another realm's: deepEqual needs plain ones
+(async () => {
+  %s
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+def _run_ask(script):
+    result = subprocess.run([NODE, "-e", ASK % script, str(browser_extension.BUNDLED)], capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, result.stderr
+
+
+@needs_node
+def test_ask_answers_nothing_until_it_is_turned_on():
+    _run_ask("""
+  assert.deepEqual(await ask('release', 'https://muse.ai/chat'), { ok: false, off: true });
+  store.ask = false;
+  assert.deepEqual(await ask('release', 'https://muse.ai/chat'), { ok: false, off: true });
+  assert.equal(asked.length, 0);  // the dashboard was never asked
+""")
+
+
+@needs_node
+@pytest.mark.parametrize("url", ["https://claude.ai/new", "https://chatgpt.com/", "https://evil.example/muse.ai", "https://muse.ai.evil.example/",
+                                 "not a url", ""])
+def test_ask_answers_only_a_muse_tab(url):
+    _run_ask(f"""
+  store.ask = true;
+  assert.deepEqual(await ask('release', {json.dumps(url)}), {{ ok: false, off: true }});
+  assert.equal(asked.length, 0);
+""")
+
+
+@needs_node
+def test_ask_hands_back_lessons_and_sessions_without_teammates_lessons():
+    _run_ask("""
+  store.ask = true;
+  store.port = 4242;
+  const res = await ask('  release steps ', 'https://muse.ai/chat/abc');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0][0], 'http://127.0.0.1:4242/api/search?q=release%20steps');
+  assert.equal(asked[0][1]['X-Interlatch'], '1');
+  assert.ok(res.ok);
+  assert.deepEqual(res.items.map((it) => it.title), ['Retry uv upgrade', 'Release 0.29.17']);  // no « », no teammate's lesson
+  assert.equal(res.items[0].text.length, 1501);  // cut, with an ellipsis
+  assert.ok(res.items[0].text.endsWith('…'));
+  assert.deepEqual(res.items[1], { kind: 'session', title: 'Release 0.29.17', project: 'interlatch', date: '2026-11-30',
+                                   text: 'ran the release workflow and upgraded' });
+""")
+
+
+@needs_node
+def test_ask_says_when_the_dashboard_is_not_running():
+    _run_ask("""
+  store.ask = true;
+  heard.length = 0;
+  vm.runInNewContext(fs.readFileSync(process.argv[1] + '/background.js', 'utf8'), { chrome, URL, encodeURIComponent,
+    fetch: async () => { throw new TypeError('Failed to fetch'); }, AbortSignal: { timeout() {} }, Object, Number, String, Promise });
+  const res = await ask('release', 'https://muse.ai/');
+  assert.equal(res.ok, false);
+  assert.equal(res.error, 'errNotRunning http://127.0.0.1:11524');
+""")
+
+
+@needs_node
+def test_what_insert_puts_in_the_chat():
+    script = r"""
+const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
+const doc = { addEventListener() {}, querySelectorAll: () => [] };
+const chrome = { i18n: { getMessage: (k, subs) => [k, ...(subs || [])].join(' ') },
+  storage: { local: { get: async () => ({}) }, onChanged: { addListener() {} } } };
+const ctx = vm.createContext({ chrome, document: doc, Element: class {}, Number, String, Promise });
+vm.runInContext(fs.readFileSync(process.argv[1] + '/ask.js', 'utf8'), ctx);
+const { compose } = ctx.interlatchAsk;
+assert.equal(compose([{ kind: 'fix', title: 'Retry uv upgrade', project: 'interlatch', text: 'It can fail once.\nRun it again.' },
+                      { kind: 'session', title: 'Release', project: 'interlatch', date: '2026-11-30', text: 'ran the workflow' }]),
+  'askHeader\n\n— Retry uv upgrade (interlatch · fix)\nIt can fail once.\nRun it again.\n\n'
+  + '— Release (interlatch · askSession 2026-11-30)\nran the workflow\n\n');
+const long = compose(Array.from({ length: 20 }, (_, i) => ({ kind: 'fact', title: 'T' + i, text: 'y'.repeat(1500) })));
+assert.ok(long.length <= 12003 && long.endsWith('…\n\n'));  // a chat box, not a document
 """
     result = subprocess.run([NODE, "-e", script, str(browser_extension.BUNDLED)], capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr

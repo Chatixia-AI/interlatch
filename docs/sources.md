@@ -184,6 +184,18 @@ on WhatsApp, say) are missed; open muse.ai now and then. Days of the main chat a
 side chat titled with its name. Browser tasks and spaces Muse built are its tool calls; the buttons it offers are
 left out (agent `muse`, `source = muse-capture`).
 
+#### Ask Interlatch on muse.ai
+
+Muse can't reach Interlatch: it runs on Meta's VM and Interlatch only on your computer. **Ask Interlatch** brings across
+what you pick. Turn it on in the extension's Settings (**Ask Interlatch on muse.ai**; it is off until you do), and
+muse.ai gets an **Ask Interlatch** button at the bottom right. It searches your archive's lessons and sessions with
+keywords, as the dashboard's search does. Tick what Muse should know, and **Insert** puts it into the chat box as text
+headed *Context from my Interlatch archive*, after what you typed; you can still change or delete it before you send.
+**Copy** puts it on the clipboard instead. Each item goes in as its title, project and up to 1,500 characters, at most
+12,000 in all. Teammates' lessons from a team hub are left out. Only the extension asks the dashboard, for a muse.ai tab
+while the setting is on: the page itself can't ask, and gets only what you insert. Once you send it, it is Muse's, and
+so Meta's.
+
 ### Screening imported chats
 
 Most of a chat history is lookups, rewrites and everyday questions that analysis would turn into nothing. Screening

@@ -77,7 +77,7 @@ function renderResult(store) {
 
 async function render() {
   const store = await chrome.storage.local.get([...SITES.flatMap((s) => [`sync:${s}`, `alive:${s}`]), "port", "days", "paused",
-    "theme", "seenDashboard", "noOverlay", "consented"]);
+    "theme", "seenDashboard", "noOverlay", "consented", "ask"]);
   for (const key of SITES) {
     const st = store[`sync:${key}`];
     const line = document.querySelector(`.site[data-site="${key}"] .line`);
@@ -92,6 +92,7 @@ async function render() {
   if (document.activeElement !== $("days")) $("days").value = store.days || "";
   $("paused").checked = !!store.paused;
   $("overlay").checked = !store.noOverlay;
+  $("ask").checked = !!store.ask;
   if (store.theme) document.documentElement.dataset.theme = store.theme;
 }
 
@@ -132,6 +133,7 @@ $("copy").addEventListener("click", async (e) => {
 });
 $("paused").addEventListener("change", (e) => chrome.storage.local.set({ paused: e.target.checked }));
 $("overlay").addEventListener("change", (e) => chrome.storage.local.set({ noOverlay: !e.target.checked }));
+$("ask").addEventListener("change", (e) => chrome.storage.local.set({ ask: e.target.checked }));
 $("port").addEventListener("change", async (e) => {
   const port = Number(e.target.value);
   await (port > 0 && port < 65536 ? chrome.storage.local.set({ port }) : chrome.storage.local.remove("port"));
