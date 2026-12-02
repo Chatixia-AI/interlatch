@@ -220,7 +220,7 @@ def cmd_hub(args) -> int:
             console.print("New sessions are shared after each analysis. `interlatch hub leave` stops sharing.")
             return code
         if code == 0:
-            bg = background_status()
+            bg = background_status(cfg)
             hooked = bool(hooks_installed(cfg).get("SessionEnd"))
             if bg.get("loaded") or hooked:
                 console.print("New sessions go to the hub as each one ends" + (" and every 15 minutes." if bg.get("loaded") else "."))

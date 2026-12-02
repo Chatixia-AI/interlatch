@@ -214,10 +214,26 @@ class DesktopApp:
                                             transparent=True, vibrancy=True, js_api=make_bridge(self))
         self.window.events.closing += self._on_closing
         self.window.events.loaded += self._on_loaded
+        self.mark_installed()
         self.bg.start()
         webview.start(self._started, private_mode=False, storage_path=str(self.cfg.home / "webview"))
         httpd.shutdown()
         return 0
+
+    def mark_installed(self) -> None:
+        """Set up by the app alone, with no `interlatch install`: remember when, before the first sync imports past
+        sessions, so analysis.backfill = false holds for them."""
+        from ..install import mark_installed
+        from ...storage.sqlite import connect
+
+        try:
+            conn = connect(self.cfg.db_path)
+            try:
+                mark_installed(conn)
+            finally:
+                conn.close()
+        except Exception:
+            log.exception("could not record when Interlatch was set up")
 
     def _install_app_delegate(self) -> None:
         """Extend pywebview's NSApplication delegate: Quit really quits (closing the window only hides it),

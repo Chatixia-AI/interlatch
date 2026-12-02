@@ -290,8 +290,8 @@ def cmd_install(args) -> int:
     from ....runtime.connectors import connect, disconnect
     from ....runtime.install import (LAUNCHD_LABEL, UI_LABEL, agent_path, background_supported, executable,
                                      install_hooks, install_launchd, install_mcp, install_statusline, install_ui_agent,
-                                     launchd_status, statusline_installed, uninstall_launchd)
-    from ....storage.kv import kv_get, kv_set
+                                     launchd_status, mark_installed, statusline_installed, uninstall_launchd)
+    from ....storage.kv import kv_set
 
     if not args.dry_run:
         from ....runtime.migrate import migrate_if_due
@@ -390,10 +390,7 @@ def cmd_install(args) -> int:
         with console.status("Importing past sessions…"):
             report = sync(cfg, conn)
         console.print(f"• imported: {report.summary()}", highlight=False, soft_wrap=True)
-    first_install = not kv_get(conn, "installed_at")
-    if first_install:
-        kv_set(conn, "installed_at", utcnow_iso())
-        conn.commit()
+    first_install = mark_installed(conn)
     now, waiting, later = [], 0, ""
     if picked and analyzer and not cfg.sends_files:
         now, waiting, later = _analysis_step(cfg, conn, console, analyzer, interactive=interactive, choice=args.analyze,

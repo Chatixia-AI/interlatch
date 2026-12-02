@@ -208,7 +208,8 @@ def _hub_problem(sending: list) -> dict | None:
 
 
 def status(ctx: Context) -> dict:
-    from ....runtime.install import UI_LABEL, hooks_installed, launchd_status, mcp_registered, statusline_installed
+    from ....runtime.install import (UI_LABEL, background_status, hooks_installed, launchd_status, mcp_registered,
+                                     statusline_installed)
     from ....runtime.statusline import plan_usage
 
     c = ctx.conn
@@ -217,7 +218,7 @@ def status(ctx: Context) -> dict:
         "SELECT analysis_status, COUNT(*) n FROM sessions GROUP BY analysis_status")}
     st["analysis_cost"] = c.execute("SELECT COALESCE(SUM(cost_usd),0) FROM analyses").fetchone()[0]
     st["hooks"] = hooks_installed(ctx.cfg)
-    st["launchd"] = launchd_status()
+    st["launchd"] = background_status(ctx.cfg)  # or the app's own sync (by: app)
     st["ui_agent"] = launchd_status(UI_LABEL)
     st["mcp"] = mcp_registered()
     st["statusline"] = {"installed": statusline_installed(ctx.cfg), "plan": plan_usage(c)}

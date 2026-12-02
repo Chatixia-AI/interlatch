@@ -54,7 +54,7 @@ def _recorded(conn: sqlite3.Connection, where: str, params=()) -> dict:
 
 # ------------------------------------------------------------------ Claude Code
 def claude_status(cfg: Config, conn: sqlite3.Connection) -> dict:
-    from .install import LAUNCHD_LABEL, hooks_installed, launchd_status, mcp_registered, on_windows, uses_systemd
+    from .install import background_status, hooks_installed, mcp_registered, on_windows, uses_systemd
 
     binary = cfg.claude_bin()
     dirs = cfg.claude_dirs
@@ -65,7 +65,7 @@ def claude_status(cfg: Config, conn: sqlite3.Connection) -> dict:
     rec = _recorded(conn, "agent = 'claude' AND source = 'transcript'")
     recovered = _recorded(conn, "agent = 'claude' AND source IN ('history', 'codex-import')")
     connected = bool(dirs)
-    sync = launchd_status(LAUNCHD_LABEL)
+    sync = background_status(cfg)
     return {
         "name": "claude",
         "label": "Claude Code",
@@ -93,7 +93,8 @@ def claude_status(cfg: Config, conn: sqlite3.Connection) -> dict:
             {"key": "inject", "label": tr("Knowledge injection"), "ok": bool(hooks.get("SessionStart")), "optional": True,
              "detail": tr("SessionStart hook adds the project's knowledge base to new sessions")},
             {"key": "sync", "label": tr("Background sync"), "ok": bool(sync.get("loaded")),
-             "detail": tr("{manager}, every 15 minutes", manager="systemd" if uses_systemd() else "Task Scheduler" if on_windows() else "launchd")},
+             "detail": tr("Interlatch app, every 15 minutes while it is open") if sync.get("by") == "app" else
+             tr("{manager}, every 15 minutes", manager="systemd" if uses_systemd() else "Task Scheduler" if on_windows() else "launchd")},
         ],
         "notes": [tr("{n} older sessions recovered (prompt history / Codex imports)", n=recovered["sessions"])]
         if recovered["sessions"] else [],

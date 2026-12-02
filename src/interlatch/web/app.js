@@ -6757,7 +6757,7 @@ route(/^\/status$/, async () => {
       h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", null, t("Recording"))),
         h("div", { class: "status-list" },
           row(st.hooks?.SessionEnd, t("SessionEnd hook"), t("archives + ingests each session as it ends")),
-          row(st.launchd?.loaded, t("Background agent"), st.launchd?.loaded ? t("runs every 15 min · {n} runs · last exit {code}", { n: st.launchd.runs || 0, code: st.launchd.last_exit ?? "-" }) : t("not loaded")),
+          row(st.launchd?.loaded, t("Background agent"), st.launchd?.by === "app" ? t("the Interlatch app syncs every 15 min while it is open") : st.launchd?.loaded ? t("runs every 15 min · {n} runs · last exit {code}", { n: st.launchd.runs || 0, code: st.launchd.last_exit ?? "-" }) : t("not loaded")),
           row(st.mcp, t("MCP server registered"), t("Claude Code can search this vault")),
           row(!!st.hooks?.SessionStart, t("SessionStart knowledge injection"), t("optional: {command}", { command: "interlatch install --inject-context" })),
           row(!!st.statusline?.installed, t("Status-line usage collector"), !st.statusline?.installed ? t("optional: {command}", { command: "interlatch install --statusline" })

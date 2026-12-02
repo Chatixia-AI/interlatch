@@ -147,3 +147,78 @@ def test_bridge_exposes_only_window_actions_and_no_way_back_to_the_app():
 
     for name in ("set_appearance", "start_drag", "title_double_click"):
         walk(getattr(bridge, name))
+
+
+HOLD_APP_LOCK = """
+import sys
+from pathlib import Path
+from interlatch.core.util import file_lock
+with file_lock(Path(sys.argv[1]), blocking=False) as got:
+    print("held" if got else "busy", flush=True)
+    sys.stdin.read()
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Interlatch.app is macOS-only")
+def test_the_apps_own_sync_counts_as_background_sync(env, monkeypatch):
+    """#340: set up by the app alone (no launchd agent), Status and Sources said background sync was off."""
+    from interlatch.core.config import load_config
+    from interlatch.runtime import install
+    from interlatch.runtime.connectors import claude_status
+    from interlatch.storage.sqlite import connect
+
+    monkeypatch.setattr("interlatch.runtime.install.launchd_status", lambda label="": {"installed": False, "loaded": False})
+    cfg = load_config()
+    cfg.ensure_dirs()
+    lock = cfg.locks_dir / install.APP_LOCK
+    assert not install.app_running(cfg.locks_dir) and not install.background_status(cfg)["loaded"]
+
+    app = subprocess.Popen([sys.executable, "-c", HOLD_APP_LOCK, str(lock)], stdin=subprocess.PIPE,
+                           stdout=subprocess.PIPE, text=True)
+    try:
+        assert app.stdout.readline().strip() == "held"
+        assert install.background_status(cfg) == {"installed": True, "loaded": True, "by": "app"}
+        conn = connect(cfg.db_path)
+        try:
+            check = next(c for c in claude_status(cfg, conn)["checks"] if c["key"] == "sync")
+        finally:
+            conn.close()
+        assert check["ok"] and "Interlatch app" in check["detail"]
+    finally:
+        app.communicate("")
+    assert lock.read_text().strip() == str(app.pid)  # the quit app's id stays in the file
+    assert not install.app_running(cfg.locks_dir) and not install.background_status(cfg)["loaded"]
+
+    # an id reused by an unrelated process that does not hold the lock
+    other = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE, text=True)
+    try:
+        lock.write_text(str(other.pid))
+        assert not install.app_running(cfg.locks_dir)
+    finally:
+        other.communicate("")
+
+
+def test_the_app_records_when_it_was_set_up(env):
+    """#340: analysis.backfill = false compares with installed_at, which only `interlatch install` used to set."""
+    from interlatch.core.config import load_config
+    from interlatch.runtime.platforms.desktop import DesktopApp
+    from interlatch.storage.kv import kv_get, kv_set
+    from interlatch.storage.sqlite import connect
+
+    cfg = load_config()
+    cfg.ensure_dirs()
+    DesktopApp(cfg).mark_installed()
+    conn = connect(cfg.db_path)
+    try:
+        first = kv_get(conn, "installed_at")
+        assert first
+        kv_set(conn, "installed_at", "2026-01-01T00:00:00Z")
+        conn.commit()
+    finally:
+        conn.close()
+    DesktopApp(cfg).mark_installed()  # a later launch keeps the first date
+    conn = connect(cfg.db_path)
+    try:
+        assert kv_get(conn, "installed_at") == "2026-01-01T00:00:00Z"
+    finally:
+        conn.close()
