@@ -2,6 +2,8 @@
 
 <h1 align="center">Interlatch</h1>
 
+<!-- mcp-name: io.github.Chatixia-AI/interlatch -->
+
 <p align="center"><b>Different agents. Knowledge that stays.</b><br>
 Shared memory for your coding agents. Claude Code, Codex, GitHub Copilot, IBM Bob, Google Antigravity and OpenCode sessions and your
 claude.ai and ChatGPT chats, recorded on your own machine, and every lesson in them linked to the session it came from.</p>
