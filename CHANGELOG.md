@@ -3,6 +3,15 @@
 <!-- Don't add lines here: a pull request puts its line in a new file in changelog.d/ (see changelog.d/README.md),
      and each release moves the files it took into a dated section below. -->
 
+## 0.29.18 (2026-12-02)
+
+- **Fix: the desktop app on its own:** with only Interlatch.app set up (no `interlatch install`), **Status** and
+  **Sources** now show its 15-minute background sync as on, and `analysis.backfill = false` holds for the past
+  sessions its first sync imports (#340).
+- **Fix: new-release alerts on macOS open Interlatch:** with `[updates] notify` on, a new release is now announced in
+  a dialog whose **Open Status › Updates** button opens the dashboard (or Interlatch.app), instead of a notification
+  that opened Script Editor when clicked. It closes by itself after a minute. Other notifications stay banners (#339).
+
 ## 0.29.17 (2026-11-30)
 
 - **Web chats after a dropped connection:** when claude.ai, ChatGPT, Hark or Muse doesn't answer the browser extension
