@@ -31,7 +31,7 @@ from .protocol import (ANALYSES_FILE, KNOWLEDGE_COLS, MAX_ANALYSES_JSON, MAX_FIL
                        PERSONAL_ANALYSIS_COLS, PROTOCOL, SESSION_ID_RE, SHARE_BATCH, SHARE_KV, SHARED_AGENTS,
                        SHARED_ANALYSIS_COLS, SHARED_COLS, HubError, UnknownInvite, clean_left, safe_rel, shared_analysis,
                        shared_lesson)
-from .push import _shared_records
+from .push import SENT_LESSONS_STORE, SentLessons, _shared_records
 
 log = logging.getLogger("interlatch.hub")
 
@@ -522,9 +522,11 @@ def share_own(cfg: Config, conn, store) -> int:
     me = local_machine(cfg)
     have = _in_store(store.shared, me["id"])
     marks = ", ".join("?" for _ in declared)
+    lessons = SentLessons(cfg.home / SENT_LESSONS_STORE, "team-store")
     records, _, _ = _shared_records(cfg, have, conn=conn, where=f" AND machine_id = ? AND project_path IN ({marks})",
-                                    params=(me["id"], *declared))
+                                    params=(me["id"], *declared), lessons=lessons)
     if not records:
+        lessons.save()
         return 0
     from ..core.paths import project_name_for
     from ..storage.team import payload
@@ -535,6 +537,8 @@ def share_own(cfg: Config, conn, store) -> int:
             payload(rec, project=rec["project_path"], project_name=project_name_for(rec["project_path"]),
                     remote=rec["remote"], title=rec.get("llm_title"), details_cols=SHARED_COLS)
             for rec in records[i:i + SHARE_BATCH]])
+        lessons.sent(records[i:i + SHARE_BATCH])
+    lessons.save()
     return len(records)
 
 
