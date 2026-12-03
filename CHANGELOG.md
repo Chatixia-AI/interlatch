@@ -3,6 +3,15 @@
 <!-- Don't add lines here: a pull request puts its line in a new file in changelog.d/ (see changelog.d/README.md),
      and each release moves the files it took into a dated section below. -->
 
+## 0.29.19 (2026-12-03)
+
+- **On the MCP Registry:** Interlatch's MCP server is listed on the official
+  [MCP Registry](https://registry.modelcontextprotocol.io) as `io.github.Chatixia-AI/interlatch`, and each release
+  updates the listing.
+- **Retired lessons leave the hub too:** when your project knowledge base retires a lesson (a duplicate, outdated or
+  contradicted by a newer one) after its session was shared, the next push sends that session again, so the hub and
+  the team stop showing the old lesson. Before, the hub kept it as active.
+
 ## 0.29.18 (2026-12-02)
 
 - **Fix: the desktop app on its own:** with only Interlatch.app set up (no `interlatch install`), **Status** and
