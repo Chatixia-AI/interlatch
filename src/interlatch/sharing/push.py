@@ -7,8 +7,10 @@ import gzip
 import hashlib
 import io
 import json
+import logging
 import os
 import tempfile
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -27,6 +29,8 @@ from .projects import GroupRoutes, destination, group_routes
 from .protocol import (ANALYSIS_COLS, KNOWLEDGE_COLS, SHARE_BATCH, SHARED_AGENTS, SHARED_ANALYSIS_COLS, SHARED_COLS,
                        HubError, HubTooOld, HubUnauthorized, HubUnreachable, shared_analysis, shared_lesson)
 from .pull import pull_team_lessons
+
+log = logging.getLogger("interlatch.hub")
 
 
 @dataclass
@@ -167,9 +171,73 @@ def _push_files(cfg: Config, *, progress=None, client: HubClient | None = None) 
     return report
 
 
+# The lessons of a session that go with it: about the project, from its analysis, not dismissed. Retired ones
+# (superseded) go too, with their status, so the hub drops a lesson this computer retired after it first sent it.
+SHARED_LESSON = "source = 'analysis' AND scope = 'project' AND kind != 'preference' AND status != 'dismissed'"
+EMPTY_LESSONS = (hashlib.sha1(b"").hexdigest()[:16], True)
+
+
+def lesson_states(conn) -> dict[str, tuple[str, bool]]:
+    """{session id: (digest of its shared lessons and their statuses, all of them active)}. A lesson retired, brought
+    back or dismissed changes the digest; its session's analysis (analyzed_at) stays as it was."""
+    rows: dict[str, list[str]] = {}
+    active: dict[str, bool] = {}
+    for sid, kid, status in conn.execute(f"SELECT session_id, id, status FROM knowledge WHERE {SHARED_LESSON}"):
+        rows.setdefault(sid, []).append(f"{kid}:{status}")
+        active[sid] = active.get(sid, True) and status == "active"
+    return {sid: (hashlib.sha1(",".join(sorted(v)).encode()).hexdigest()[:16], active[sid]) for sid, v in rows.items()}
+
+
+class SentLessons:
+    """What a computer last sent a hub of each session's lessons (lesson_states' digest), kept in `path` beside its
+    last push. The hub answers only with each session's analyzed_at, which retiring a lesson doesn't change.
+    A session it has no note of (the first push since this was added, or a file lost) is sent again only if one of
+    its lessons isn't active: one the hub may still show. Notes for another hub than `hub` are dropped."""
+
+    def __init__(self, path: Path, hub: str):
+        self.path, self.hub = path, hub
+        self.old: dict[str, str] = {}
+        self.new: dict[str, str] = {}
+        self.going: dict[str, str] = {}  # of the records about to go: noted once the hub took them (sent)
+        try:
+            data = json.loads(path.read_text())
+            if isinstance(data, dict) and data.get("hub") == hub and isinstance(data.get("sessions"), dict):
+                self.old = {str(k): v for k, v in data["sessions"].items() if isinstance(v, str)}
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as exc:
+            log.warning("%s unreadable, lessons are compared afresh: %s", path, exc)
+
+    def same(self, sid: str, digest: str, all_active: bool) -> bool:
+        before = self.old.get(sid)
+        return all_active if before is None else before == digest
+
+    def note(self, sid: str, digest: str) -> None:
+        self.new[sid] = digest
+
+    def sent(self, records: list[dict]) -> None:
+        for rec in records:
+            if rec["id"] in self.going:
+                self.new[rec["id"]] = self.going[rec["id"]]
+
+    def save(self) -> None:
+        """Whole or not at all; only the sessions the hub has now (unchanged, or sent this time)."""
+        tmp = self.path.with_name(f".{self.path.name}.{os.getpid()}.{threading.get_ident()}")
+        try:
+            tmp.write_text(json.dumps({"hub": self.hub, "sessions": self.new}))
+            os.replace(tmp, self.path)
+        except OSError as exc:
+            tmp.unlink(missing_ok=True)
+            log.warning("%s not written: %s", self.path, exc)
+
+
+SENT_LESSONS = "hub-lessons.json"
+SENT_LESSONS_STORE = "team-store-lessons.json"  # a hub's own sessions in its team store (receiver.share_own)
+
+
 def _shared_records(cfg: Config, have: dict, *, scope: list[str] | None = None, remotes: dict | None = None,
                     projects_only: bool = False, conn=None, where: str = "", params: tuple = (),
-                    routes: GroupRoutes | None = None) -> tuple[list[dict], int, int]:
+                    routes: GroupRoutes | None = None, lessons: SentLessons | None = None) -> tuple[list[dict], int, int]:
     """(records the hub lacks or has an older analysis of, unchanged, excluded) for push_knowledge.
 
     `scope`: the hub projects this computer's person is limited to (hello says so); then only sessions the hub files
@@ -179,7 +247,10 @@ def _shared_records(cfg: Config, have: dict, *, scope: list[str] | None = None, 
     Sessions the hub files under a project this computer left ([hub] left) always stay here.
     `routes`: the groups shared on the hub (GroupRoutes): a project in one goes to its hub project, whatever
     `projects_only` says; one in a shared group's folder but not in that group, or that left it, stays here.
-    `conn`/`where`: the hub's own sessions in projects set up there (share_own)."""
+    `conn`/`where`: the hub's own sessions in projects set up there (share_own).
+    `lessons`: what this computer last sent of each session's lessons (SentLessons). A session whose lessons were
+    retired or dismissed since goes again though its analysis didn't change, so the hub stops showing them; it
+    notes what the hub now has of each session it already had, and what each record would send (SentLessons.sent)."""
     from ..storage.sqlite import connect
 
     out: list[dict] = []
@@ -193,6 +264,19 @@ def _shared_records(cfg: Config, have: dict, *, scope: list[str] | None = None, 
     mine = owned_ids(cfg, conn)  # named profiles: only this profile's own sessions go to its hub
     routes = routes if routes is not None else GroupRoutes()
     try:
+        states = lesson_states(conn)
+
+        def same(sid: str, analyzed_at) -> bool:  # the hub has this analysis, and these lessons as they are now
+            if have.get(sid) != analyzed_at:
+                return False
+            digest, all_active = states.get(sid, EMPTY_LESSONS)
+            if lessons is None:
+                return True
+            if not lessons.same(sid, digest, all_active):
+                return False
+            lessons.note(sid, digest)
+            return True
+
         # an allowlist: never a prompt-made title, the raw analysis, the person's mood or friction notes
         cols = ", ".join(("id", "project_path", "machine_path") + SHARED_COLS + SHARED_ANALYSIS_COLS)
         marks = ", ".join("?" for _ in SHARED_AGENTS)
@@ -207,7 +291,7 @@ def _shared_records(cfg: Config, have: dict, *, scope: list[str] | None = None, 
                 continue
             limited = scope is not None or projects_only
             routed = bool(routes) and routes.decide(rec["project_path"], cfg.hub_folders) is not None
-            if not limited and not left and not routed and have.get(rec["id"]) == rec["analyzed_at"]:
+            if not limited and not left and not routed and same(rec["id"], rec["analyzed_at"]):
                 unchanged += 1  # asked git nothing: it runs once per folder, only for what goes
                 continue
             if ran and ran not in found:
@@ -228,15 +312,16 @@ def _shared_records(cfg: Config, have: dict, *, scope: list[str] | None = None, 
                 if goes in left or (limited and (goes is None or (scope is not None and goes not in scope))):
                     excluded += 1  # not one of the hub's projects, one this person doesn't share, or one it left
                     continue
-            if have.get(rec["id"]) == rec["analyzed_at"]:
+            if same(rec["id"], rec["analyzed_at"]):
                 unchanged += 1
                 continue
             rec.update(shared_analysis(rec))  # its text redacted again, whatever wrote it
             rec["language"] = cfg.analysis.language  # what its summary and lessons are written in
             # lessons about the project only: ones about the person (global, preferences) stay on this computer
             rec["knowledge"] = [shared_lesson(dict(k)) for k in conn.execute(
-                f"SELECT {', '.join(KNOWLEDGE_COLS)} FROM knowledge WHERE session_id = ? AND source = 'analysis' "
-                "AND scope = 'project' AND kind != 'preference' AND status != 'dismissed'", (rec["id"],)).fetchall()]
+                f"SELECT {', '.join(KNOWLEDGE_COLS)} FROM knowledge WHERE session_id = ? AND {SHARED_LESSON}", (rec["id"],)).fetchall()]
+            if lessons is not None:
+                lessons.going[rec["id"]] = states.get(rec["id"], EMPTY_LESSONS)[0]
             out.append(rec)
     finally:
         if own:
@@ -305,9 +390,11 @@ def _push_knowledge(cfg: Config, *, progress=None, client: HubClient | None = No
             except HubError as exc:
                 report.errors.append(f"taking back sessions that moved: {exc}")
         scope = hello.get("scope") if isinstance(hello.get("scope"), list) else None  # the hub limits this person
+        lessons = SentLessons(cfg.home / SENT_LESSONS, cfg.hub_url)
         records, report.unchanged, report.skipped = _shared_records(cfg, have, scope=scope,
                                                                     remotes=hello.get("remotes") or {},
-                                                                    projects_only=not cfg.hub_all_folders, routes=routes)
+                                                                    projects_only=not cfg.hub_all_folders, routes=routes,
+                                                                    lessons=lessons)
         for i in range(0, len(records), SHARE_BATCH):
             batch = records[i:i + SHARE_BATCH]
             if progress:
@@ -321,8 +408,10 @@ def _push_knowledge(cfg: Config, *, progress=None, client: HubClient | None = No
             except HubError as exc:
                 report.errors.append(str(exc))
                 continue
+            lessons.sent(batch)
             report.sent += len(batch)
             report.bytes += len(body)
+        lessons.save()
         if report.sent:
             client.request("POST", "/api/hub/done", body={"machine": me["id"]})
         if hello.get("team"):  # the hub keeps a team store: bring back what teammates learned in these projects
