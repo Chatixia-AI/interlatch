@@ -16,13 +16,13 @@ the network. Every tool only reads the local vault.
 | --- | --- | --- |
 | `resume` | Where a project stands for an agent starting work in it: the last session's goal, outcome and what it left open, what waits on you, and what other sessions did and which lessons became trusted since the asking agent's previous session there. Fits `max_chars` by leaving out whole items, and says how many. | `project`, `agent`, `max_chars` |
 | `search_knowledge` | Knowledge items (fixes, gotchas, decisions, facts, commands, preferences) matching the words, the most trusted first, each labelled with its [stage](analysis.md#how-knowledge-earns-trust) (`established ×3`); a [case file](analysis.md#case-files) adds how the problem first showed and the leads ruled out. The best first stop. | `query`, `project`, `kind`, `limit` |
-| `search_sessions` | Sessions whose transcript or summary matches, with snippets | `query`, `project`, `limit` |
+| `search_sessions` | Sessions whose transcript or summary matches, with snippets | `query`, `project`, `agent`, `limit` |
 | `get_session` | One session: summary, outcome, knowledge, files changed, prompts | `session_id` (or a unique prefix) |
 | `get_transcript` | Part of a session's conversation, optionally with tool calls | `session_id`, `offset`, `limit`, `include_tools` |
 | `project_knowledge` | A project's knowledge base: architecture, how to run, test and deploy it, gotchas, decisions, open threads. `project="global"` gives the cross-project playbook. | `project` |
 | `glossary` | A term's definition, aliases, uses and sources, and the [lessons about it](analysis.md#what-a-lesson-is-about) (with `project`: in that project), or a project's whole glossary. Also takes the name of a deployed app, database or outside service the Systems map knows | `term`, `project` |
 | `find_artifacts` | What sessions made: documents, pages, diagrams, decks, published links, pull requests and commits, each with where it is, whether the file is still on disk as written, and the session that made it | `query`, `kind`, `project`, `limit` |
-| `recent_sessions` | Recent sessions, newest first | `project`, `days`, `limit` |
+| `recent_sessions` | Recent sessions, newest first | `project`, `agent`, `days`, `limit` |
 
 `search_knowledge` and `search_sessions` search through the [glossary](dashboard.md#glossary): words that name a term,
 by its name or an alias, also find its other names, so "single sign-on" finds lessons that say "SSO" and a Japanese

@@ -16,13 +16,13 @@ Interlatch には [Model Context Protocol](https://modelcontextprotocol.io) の�
 | --- | --- | --- |
 | `resume` | 作業を始めるエージェントのための、プロジェクトの現状：直前のセッションの目的と結果、残した未解決の事項、あなたの判断を待っているもの、そして尋ねたエージェントの前回のセッション以降にほかのセッションがしたことと信頼されるようになった教訓。`max_chars` に収まるよう項目を丸ごと省き、省いた数を示します。 | `project`, `agent`, `max_chars` |
 | `search_knowledge` | 語句に一致するナレッジ（修正、落とし穴、決定、事実、コマンド、好み）を信頼度の高い順に返し、各項目に[段階](analysis.md#ナレッジの信頼度)（`established ×3`）を付けます。[事件簿](analysis.md#事件簿)に載った項目には、問題が最初にどう見えたかと外れた手がかりも付きます。まず最初に使うツールです。 | `query`, `project`, `kind`, `limit` |
-| `search_sessions` | トランスクリプトか要約が一致するセッションと、その抜粋 | `query`, `project`, `limit` |
+| `search_sessions` | トランスクリプトか要約が一致するセッションと、その抜粋 | `query`, `project`, `agent`, `limit` |
 | `get_session` | 1 つのセッション：要約、結果、ナレッジ、変更したファイル、プロンプト | `session_id`（または一意な先頭部分） |
 | `get_transcript` | セッションの会話の一部。ツール呼び出しも含められます | `session_id`, `offset`, `limit`, `include_tools` |
 | `project_knowledge` | プロジェクトのナレッジベース：構成、実行・テスト・デプロイの方法、落とし穴、決定、未解決の事項。`project="global"` で全プロジェクト共通のプレイブック。 | `project` |
 | `glossary` | 用語の定義、別名、使われ方と出どころ、その[用語についての教訓](analysis.md#教訓が何についてのものか)（`project` を渡すとそのプロジェクトのもの）、またはプロジェクトの用語集全体。システムマップが知っているデプロイ先のアプリ、データベース、外部サービスの名前も渡せます | `term`, `project` |
 | `find_artifacts` | セッションが作ったもの：ドキュメント、ページ、図、スライド、公開したリンク、プルリクエスト、コミット。それぞれの場所、ファイルが書いたときのままディスクにあるか、作ったセッション | `query`, `kind`, `project`, `limit` |
-| `recent_sessions` | 最近のセッション（新しい順） | `project`, `days`, `limit` |
+| `recent_sessions` | 最近のセッション（新しい順） | `project`, `agent`, `days`, `limit` |
 
 `search_knowledge` と `search_sessions` は[用語集](dashboard.md#用語集)を通して検索します。用語の名前か別名にあたる語は、その用語の
 ほかの名前でも検索するので、「single sign-on」で「SSO」と書かれた教訓が見つかり、日本語の用語で英語の名前も見つかります。加えるのは
