@@ -193,6 +193,17 @@ working? See [Troubleshooting](docs/troubleshooting.md).
 [FAQ](docs/faq.md) · [Troubleshooting](docs/troubleshooting.md) ·
 [Development](docs/development.md)
 
+## Try it on Glama
+
+[![Chatixia-AI/interlatch MCP server](https://glama.ai/mcp/servers/Chatixia-AI/interlatch/badges/score.svg)](https://glama.ai/mcp/servers/Chatixia-AI/interlatch)
+
+Interlatch is listed in the [Glama MCP server directory](https://glama.ai/mcp/servers/Chatixia-AI/interlatch), where you can:
+
+- browse the server's tools and check its quality score
+- test the server online using the [MCP Inspector](https://glama.ai/mcp/inspector)
+
+The server itself runs locally (`interlatch mcp`, over stdio) and only reads your local vault.
+
 ## Contributing
 
 Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run the tests and work on
