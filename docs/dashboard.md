@@ -142,17 +142,27 @@ The git rows and the roadmap file are read only in a browser on the computer the
 On a hub with people, a project's page is written for a teammate rather than for "you, coming back", and the team's
 knowledge leads. It is still read from what computers shared, with nothing written by a model:
 
-- **Overview:** the knowledge base's three headline points, with how many lessons arrived since it was last written
-  (or, when the hub has no analysis engine, why there is none). **Since your last visit:** the sessions, new lessons
-  and pull requests since you last opened the page, the lessons a newer one replaced (outdated or contradicted, and
-  whether it was yours) and the ones someone else found again. Pages you open within half an hour are one visit, so a
-  reload doesn't empty it. Beside it, **Needs attention** and **Only one person has worked on** (topics from one
-  person's sessions only: worth asking them, or pairing on it). Below, **Who's working on it**: each person's sessions
-  over the last eight weeks as dots, sized by active time and coloured by outcome, with a table view.
-- **Start here:** the gotchas and fixes, decisions and commands the team learned, the most trusted first, and who to
-  ask. Someone with no sessions in the project opens the page here.
+- **Overview:** what changed and what needs someone, then where each topic stands.
+  - **Since your last visit:** first the lessons a newer one replaced (outdated or contradicted, and whether it was
+    yours), then the questions sessions left open, the new lessons (gotchas, fixes, decisions and commands first) and
+    the ones someone else found again. One line counts the sessions and pull requests and names who they came from.
+    Pages you open within half an hour are one visit, so a reload doesn't empty it.
+  - **Needs attention**, beside it.
+  - **Topics:** each topic (from session tags) worked on in the last eight weeks. A row shows how its latest sessions
+    ended, who worked on it (the most recent first), its newest open question, when it was last worked on and its pull
+    requests.
+  - **May be stuck** marks a topic, with the reason: its latest session ended blocked or abandoned, its last two or
+    more ended unfinished, or the question its latest session left open has waited a week with no session since. It is
+    a rule of thumb, so check with the people named.
+  - Where only one person has worked on a topic, the row names the closest teammate (the one most at home in the
+    topics its sessions share), or says no one else has worked near it yet.
+- **Start here:** the gotchas and fixes, decisions and commands the team learned, the most trusted first, each with
+  when a session last confirmed it, and who to ask. Someone with no sessions in the project opens the page here.
+- **Decisions:** every decision sessions recorded, the newest first, dated by its session, with the session it came
+  from. A replaced one stays in the log with what replaced it and why.
 - **Knowledge base:** each entry names whose sessions taught it ("learned by"), with a badge when more than one person
-  found it. **Hit by more than one person** puts the sessions in which different people found the same lesson side by
+  found it, and when a session last confirmed it. A gotcha, fix or command no session has confirmed for 90 days, on a
+  topic still worked on in the last 30, says **check this still holds**. **Hit by more than one person** puts the sessions in which different people found the same lesson side by
   side.
 - **Glossary & map:** the project's terms as a list or as a mindmap (category, then theme), for everyone who sees the
   project. Someone limited to some projects gets the terms their projects use, each with what their projects say of
@@ -161,8 +171,14 @@ knowledge leads. It is still read from what computers shared, with nothing writt
   most, a theme's description) isn't shown to them.
 - **Lessons:** every lesson with who it was learned from, narrowed to a person or a kind, or the lessons a newer one
   replaced.
-- **People:** who has worked on what, as topics from their sessions here.
-- **Activity:** **Where the team left off**, **Week by week** and the sessions. **Usage** (tokens, cost, most edited
+- **Who to ask:** each topic with the people who worked on it, the most recent first.
+- **Activity:**
+  - **Kinds of work:** week by week, how many sessions were building, fixing, upkeep or exploring, how many ended
+    unfinished, and how many were rework (a fix on a topic within 14 days of a feature session there). These are the
+    project's counts, never anyone's.
+  - **Who's working on it:** each person's sessions over the last eight weeks as dots, sized by active time and
+    coloured by outcome. The most recently active person is listed first.
+  - **Where the team left off**, **Week by week** and the sessions. **Usage** (tokens, cost, most edited
   files) is for admins only.
 
 People are credited, never counted: the page shows no lessons, sessions or time per person. Pull requests come from
