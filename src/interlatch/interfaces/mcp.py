@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import traceback
 from datetime import timedelta
 
 from .. import __version__
@@ -37,156 +38,231 @@ INSTRUCTIONS = (
     "When you start work in a project, call `resume` first: where the last session left things and what changed since."
 )
 
-_PROJECT_PROP = {"type": "string", "description": "Project path or name. Defaults to all projects."}
+_HERE = "the project of the folder the MCP server runs in"
+_PROJECT_PROP = {"type": "string", "description": "Project path, folder name or label (`my-app` or `/Users/me/my-app`). "
+                                                  "Omit for all projects."}
 _AGENT_PROP = {"type": "string", "enum": list(AGENTS),
-               "description": "Only sessions from this agent: " + ", ".join(f"{k} ({v[0]})" for k, v in AGENTS.items())
-               + ". Defaults to all."}
-# every tool only reads the local vault: clients may run them without asking, and nothing reaches the network
+               "description": "Only sessions recorded from this agent: " + ", ".join(f"{k} ({v[0]})" for k, v in AGENTS.items())
+               + ". Omit for all agents."}
+_SESSION_PROP = {"type": "string", "description": "Session id, or a unique prefix of it such as the 8-character ids "
+                                                  "the other tools show."}
+_READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False}
+
+
+def _count(what: str, default: int, maximum: int, minimum: int = 1) -> dict:
+    """An integer argument: values outside minimum..maximum are moved to the nearest end."""
+    return {"type": "integer", "default": default, "minimum": minimum, "maximum": maximum,
+            "description": f"{what} ({minimum}–{maximum}). Default {default}."}
+
+
+# every tool only reads the local vault: clients may run them without asking, and nothing reaches the network.
+# Each description says what the tool returns, when to use it rather than its neighbours, and what an empty result
+# looks like; every argument has a description (tests/test_mcp_tools.py checks).
 TOOLS = [
     {
         "name": "resume",
-        "annotations": {"title": "Resume a project", "readOnlyHint": True, "destructiveHint": False,
-                        "idempotentHint": True, "openWorldHint": False},
-        "description": "Call this when you start work in a project. Where the last session left things (its goal, "
-                       "outcome and what it left open), what waits on the user, and, given `agent`, what other "
-                       "sessions did and which lessons became trusted since your previous session here. Fits "
-                       "`max_chars` by leaving out whole items and says how many it left out.",
+        "annotations": {"title": "Resume a project", **_READ_ONLY},
+        "description": "Call this first when you start work in a project. Returns a short Markdown brief: where the "
+                       "last session left things (its goal, outcome and open threads), what waits on the user, and, "
+                       "given `agent`, what other sessions did and which lessons became trusted since your previous "
+                       "session here. Fits `max_chars` by leaving out whole items and says how many it left out. For a "
+                       "project's full knowledge base, use project_knowledge.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "project": {"type": "string", "description": "Project path or name. Defaults to the current folder's project."},
+                "project": {"type": "string", "description": f"Project path, folder name or label. Omit for {_HERE}."},
                 "agent": {"type": "string", "enum": list(AGENTS),
                           "description": "You, the agent asking (" + ", ".join(f"{k}: {v[0]}" for k, v in AGENTS.items())
-                          + "). Defaults to what your MCP client said it is when it connected."},
-                "max_chars": {"type": "integer", "default": 6000, "minimum": 1000, "maximum": 20000},
+                          + "). Omit to use what your MCP client said it is when it connected."},
+                "max_chars": _count("Longest reply, in characters", 6000, 20000, minimum=1000),
             },
         },
     },
     {
         "name": "search_knowledge",
-        "annotations": {"title": "Search knowledge", "readOnlyHint": True, "destructiveHint": False,
-                        "idempotentHint": True, "openWorldHint": False},
-        "description": "Search knowledge extracted from past coding-agent sessions (fixes, gotchas, decisions, "
-                       "facts, commands, preferences), including teammates' lessons when this computer shares with "
-                       "a team hub. Best first stop for 'have we solved this before?'. Words that name a glossary "
-                       "term also find its other names (abbreviations, translations), and the reply says which; "
-                       "lessons about a named thing come before those that only mention it. When nothing matches, it "
+        "annotations": {"title": "Search knowledge", **_READ_ONLY},
+        "description": "Search the lessons extracted from past coding-agent sessions (fixes, gotchas, decisions, "
+                       "facts, commands, preferences), including teammates' lessons when this computer shares with a "
+                       "team hub. The best first stop for 'have we solved this before?'; search_sessions searches the "
+                       "transcripts themselves. Returns Markdown, lessons about a named thing first, then the most "
+                       "trusted, each with its kind, trust stage, project and source session. Words that name a "
+                       "glossary term also find its other names, and the reply says which. When nothing matches, it "
                        "says which words the glossary knows and how much was searched.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Words to search for (substring match, 3+ characters work best)"},
+                "query": {"type": "string", "description": "Words to look for in lesson titles and bodies (substring "
+                                                           "match; words of 3+ characters work best)."},
                 "project": _PROJECT_PROP,
                 "kind": {"type": "string", "enum": ["fix", "gotcha", "learning", "decision", "pattern", "command",
-                                                    "fact", "preference", "reference", "todo"]},
-                "limit": {"type": "integer", "default": 15},
+                                                    "fact", "preference", "reference", "todo"],
+                         "description": "Only lessons of this kind. Omit for all kinds."},
+                "limit": _count("Most lessons to return", 15, 50),
             },
             "required": ["query"],
         },
     },
     {
         "name": "search_sessions",
-        "annotations": {"title": "Search sessions", "readOnlyHint": True, "destructiveHint": False,
-                        "idempotentHint": True, "openWorldHint": False},
+        "annotations": {"title": "Search sessions", **_READ_ONLY},
         "description": "Full-text search across past session transcripts (prompts, the agent's replies, tool calls) "
-                       "and session summaries, imported claude.ai and ChatGPT chats included. Returns matching "
-                       "sessions with snippets. Words that name a glossary term also find its other names.",
+                       "and session summaries, imported claude.ai and ChatGPT chats included. Use it when "
+                       "search_knowledge finds nothing, or to see what was actually said. Returns Markdown, one line "
+                       "per matching session (title, id, agent, project, date, outcome, hits) with snippets; pass the "
+                       "id to get_session or get_transcript. Words that name a glossary term also find its other names.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string"},
+                "query": {"type": "string", "description": "Words to look for in prompts, replies, tool calls and "
+                                                           "summaries (substring match)."},
                 "project": _PROJECT_PROP,
                 "agent": _AGENT_PROP,
-                "limit": {"type": "integer", "default": 10},
+                "limit": _count("Most sessions to return", 10, 50),
             },
             "required": ["query"],
         },
     },
     {
         "name": "get_session",
-        "annotations": {"title": "Get session", "readOnlyHint": True, "destructiveHint": False,
-                        "idempotentHint": True, "openWorldHint": False},
-        "description": "Overview of one past session: summary, outcome, knowledge, files changed, prompts.",
+        "annotations": {"title": "Get session", **_READ_ONLY},
+        "description": "Overview of one past session as Markdown: title, project and branch, when it ran, summary, "
+                       "outcome, the lessons extracted from it, files changed and the user's prompts. Use it once "
+                       "search_sessions, recent_sessions or search_knowledge gave you a session id; get_transcript "
+                       "reads the conversation itself. Says so when no session, or more than one, matches the id.",
         "inputSchema": {
             "type": "object",
-            "properties": {"session_id": {"type": "string", "description": "Session id or unique prefix"}},
+            "properties": {"session_id": _SESSION_PROP},
             "required": ["session_id"],
         },
     },
     {
         "name": "get_transcript",
-        "annotations": {"title": "Get transcript", "readOnlyHint": True, "destructiveHint": False,
-                        "idempotentHint": True, "openWorldHint": False},
-        "description": "Read part of a past session's conversation (user prompts and the agent's replies, optionally tool calls).",
+        "annotations": {"title": "Get transcript", **_READ_ONLY},
+        "description": "Read part of one past session's conversation, oldest first: the user's prompts and the "
+                       "agent's replies, plus tool calls and their results with `include_tools`. Long messages are "
+                       "cut (prompts and replies at 4000 characters, tool calls at 600). The reply says which "
+                       "messages it shows out of how many, and the `offset` that reads the next part. Use "
+                       "get_session first for an overview.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "session_id": {"type": "string"},
-                "offset": {"type": "integer", "default": 0, "description": "Index of the first message to return"},
-                "limit": {"type": "integer", "default": 40},
-                "include_tools": {"type": "boolean", "default": False},
+                "session_id": _SESSION_PROP,
+                "offset": {"type": "integer", "default": 0, "minimum": 0,
+                           "description": "Index of the first message to return (0 is the start). Default 0."},
+                "limit": _count("Most messages to return", 40, 200),
+                "include_tools": {"type": "boolean", "default": False,
+                                  "description": "Also return tool calls and their results. Default false."},
             },
             "required": ["session_id"],
         },
     },
     {
         "name": "project_knowledge",
-        "annotations": {"title": "Project knowledge", "readOnlyHint": True, "destructiveHint": False,
-                        "idempotentHint": True, "openWorldHint": False},
-        "description": "The synthesized knowledge base for a project (architecture, how to run/test/deploy, "
-                       "gotchas, decisions, open threads). Defaults to the current working directory's project. "
-                       "Use project='global' for the cross-project playbook.",
-        "inputSchema": {"type": "object", "properties": {"project": {"type": "string"}}},
+        "annotations": {"title": "Project knowledge", **_READ_ONLY},
+        "description": "A project's synthesized knowledge base as Markdown: architecture, how to run, test and "
+                       "deploy it, gotchas, decisions and open threads. Use it to learn a project before working on "
+                       "it; search_knowledge looks up one problem, resume says where the work stands. When the "
+                       "project has no knowledge base yet, it lists the project's latest 25 lessons instead.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "project": {"type": "string", "description": "Project path, folder name or label, or `global` for "
+                                                             f"the cross-project playbook. Omit for {_HERE}."},
+            },
+        },
     },
     {
         "name": "glossary",
-        "annotations": {"title": "Glossary", "readOnlyHint": True, "destructiveHint": False,
-                        "idempotentHint": True, "openWorldHint": False},
-        "description": "The developer's own vocabulary: internal system and service names, acronyms, domain terms "
-                       "(incl. translations). With a term: its definition, aliases, how each project uses it, where "
-                       "it appears, and the lessons about it, most trusted first: the quickest way to learn what is "
-                       "known about a system, service, tool or deployment before working on it. Also takes the name "
-                       "of a deployed app, database or outside service the Systems map knows. With a term and a "
-                       "project: the lessons about it in that project. Without a term: the glossary of a project "
-                       "(default: the current one).",
+        "annotations": {"title": "Glossary", **_READ_ONLY},
+        "description": "The developer's own vocabulary: internal system and service names, acronyms and domain terms, "
+                       "translations included. With `term`: its definition, other names, how each project uses it, "
+                       "sessions that mention it, and the lessons about it, most trusted first; it also knows the "
+                       "deployed apps, databases and outside services of the Systems map. Without `term`: a project's "
+                       "glossary, one line per term. Use it to learn what an unfamiliar name means before searching.",
         "inputSchema": {
             "type": "object",
-            "properties": {"term": {"type": "string"}, "project": {"type": "string"}},
+            "properties": {
+                "term": {"type": "string", "description": "A term, other name or system name to look up. Omit to "
+                                                          "list the glossary."},
+                "project": {"type": "string", "description": "Project path, folder name or label. With `term`: only "
+                                                             "that project's lessons about it. Without: that project's "
+                                                             f"glossary (default: {_HERE})."},
+            },
         },
     },
     {
         "name": "find_artifacts",
-        "annotations": {"title": "Find artifacts", "readOnlyHint": True, "destructiveHint": False,
-                        "idempotentHint": True, "openWorldHint": False},
-        "description": "Find what past sessions made: documents, HTML pages, diagrams, decks, spreadsheets, images, "
-                       "published links (claude.ai artifacts, docs), pull requests and commits. Each result says where it "
-                       "is (path or URL), whether the file is still on disk as written, and which session made it.",
+        "annotations": {"title": "Find artifacts", **_READ_ONLY},
+        "description": "Find what past sessions made, newest first: documents, HTML pages, diagrams, decks, "
+                       "spreadsheets, images, published links (claude.ai artifacts, docs), pull requests and commits. "
+                       "Returns Markdown, one line per item: kind, title, path or URL, whether the file is still on "
+                       "disk as written, project, date and the session that made it. Use it to find an earlier "
+                       "deliverable instead of making it again.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Words in the title, path or URL. Defaults to everything."},
-                "kind": {"type": "string", "enum": list(ARTIFACT_KINDS)},
+                "query": {"type": "string", "description": "Words in the title, path or URL. Omit to list everything."},
+                "kind": {"type": "string", "enum": list(ARTIFACT_KINDS),
+                         "description": "Only items of this kind (`published` is a published link, `sheet` a "
+                                        "spreadsheet). Omit for all kinds."},
                 "project": _PROJECT_PROP,
-                "limit": {"type": "integer", "default": 20},
+                "limit": _count("Most items to return", 20, 100),
             },
         },
     },
     {
         "name": "recent_sessions",
-        "annotations": {"title": "Recent sessions", "readOnlyHint": True, "destructiveHint": False,
-                        "idempotentHint": True, "openWorldHint": False},
-        "description": "List recent sessions, optionally for one project or one agent.",
+        "annotations": {"title": "Recent sessions", **_READ_ONLY},
+        "description": "List the sessions started in the last `days` days, newest first, optionally for one project "
+                       "or one agent. Returns Markdown, one line per session: start time, title, project, agent, "
+                       "outcome, prompts, active time and session id. Use it to see what was worked on lately; "
+                       "search_sessions finds sessions by what was said, resume says where one project stands.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "project": _PROJECT_PROP,
                 "agent": _AGENT_PROP,
-                "days": {"type": "integer", "default": 14},
-                "limit": {"type": "integer", "default": 15},
+                "days": _count("How many days back to look", 14, 36500),
+                "limit": _count("Most sessions to return", 15, 100),
             },
         },
     },
 ]
+
+
+def arguments(tool: dict, args) -> dict:
+    """A tools/call's arguments checked against the tool's inputSchema: null means omitted, numbers may come as
+    strings, integers move into their minimum..maximum. ValueError says what is wrong."""
+    if not isinstance(args, dict):
+        raise ValueError("arguments must be an object")
+    props = tool["inputSchema"]["properties"]
+    out = {}
+    for name, value in args.items():
+        if name not in props:
+            raise ValueError(f"unknown argument {name!r} (takes {', '.join(props) or 'none'})")
+        if value is None:
+            continue
+        spec = props[name]
+        if spec["type"] == "integer":
+            if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+                raise ValueError(f"{name} must be an integer, not {value!r}")
+            try:
+                value = int(value)
+            except (ValueError, OverflowError):
+                raise ValueError(f"{name} must be an integer, not {value!r}") from None
+            value = max(spec.get("minimum", value), min(spec.get("maximum", value), value))
+        elif spec["type"] == "boolean":
+            if not isinstance(value, bool):
+                raise ValueError(f"{name} must be true or false, not {value!r}")
+        elif not isinstance(value, str):
+            raise ValueError(f"{name} must be a string, not {value!r}")
+        if "enum" in spec and value not in spec["enum"]:
+            raise ValueError(f"{name} must be one of {', '.join(spec['enum'])}, not {value!r}")
+        out[name] = value
+    missing = [r for r in tool["inputSchema"].get("required", []) if r not in out]
+    if missing:
+        raise ValueError(f"missing {', '.join(missing)}")
+    return out
 
 # a folder that waits for you to choose its hub (two could claim it, or its group let it go): agents get nothing
 # from the archive until you do
@@ -528,12 +604,20 @@ def _handle(msg, handlers) -> dict | None:
             elif getattr(fn, "__self__", None) is not None and getattr(fn.__self__, "owner", None) == WAITING:
                 result = {"content": [{"type": "text", "text": WAITING_TEXT}], "isError": False}
             else:
+                tool = next((t for t in TOOLS if t["name"] == name), None)
                 try:
-                    # results go into the client's conversation, i.e. to its model provider: same redaction as digests
-                    text = redact(fn(**(params.get("arguments") or {})))
-                    result = {"content": [{"type": "text", "text": text}], "isError": False}
-                except TypeError as exc:
-                    result = {"content": [{"type": "text", "text": f"Bad arguments: {exc}"}], "isError": True}
+                    args = arguments(tool, params.get("arguments") or {}) if tool else params.get("arguments") or {}
+                except ValueError as exc:
+                    result = {"content": [{"type": "text", "text": redact(f"Bad arguments: {exc}")}], "isError": True}
+                else:
+                    try:
+                        # results go into the client's conversation, i.e. to its model provider: same redaction as
+                        # digests
+                        result = {"content": [{"type": "text", "text": redact(fn(**args))}], "isError": False}
+                    except Exception as exc:  # a fault in the tool, not in the call: say so, keep serving
+                        traceback.print_exc(file=sys.stderr)
+                        result = {"content": [{"type": "text", "text": redact(f"{name} failed: {exc}"[:500])}],
+                                  "isError": True}
         elif method in ("resources/list", "resources/templates/list"):
             result = {"resources": [] if method == "resources/list" else [], "resourceTemplates": []}
         elif method == "prompts/list":
@@ -542,4 +626,4 @@ def _handle(msg, handlers) -> dict | None:
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"Method not found: {method}"}}
         return {"jsonrpc": "2.0", "id": mid, "result": result}
     except Exception as exc:  # keep serving
-        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": str(exc)[:500]}}
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": redact(str(exc)[:500])}}
