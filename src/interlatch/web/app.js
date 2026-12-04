@@ -2914,7 +2914,7 @@ function kbView(p, isGlobal, { overview = true, team = null } = {}) { // overvie
     ? [stageTag(it.stage, it.sessions || 0, tn(it.sessions || 1, "backed by {n} session", "backed by {n} sessions")), " "] : null;
   const render = (it) => [h("span", null, it.title ? [h("b", null, it.title), " ", trust(it)] : trust(it),
     h("span", { html: mdInline(escapeHtml(it.text || "")) })), sourceLinks(it),
-    team ? h("div", { class: "kb-by" }, learnedBy(peopleOf(team, it.sources))) : null]; // on a team hub: whose sessions taught it
+    team ? h("div", { class: "kb-by" }, learnedBy(peopleOf(team, it.sources)), kbFresh(team, it.sources)) : null]; // on a team hub: whose sessions taught it, and how fresh
   const draw = () => {
     const q = filter.value.trim().toLowerCase();
     const shown = sections.map((sec) => ({ ...sec, items: q ? sec.items.filter((it) => `${it.title || ""} ${plain(it.text)}`.toLowerCase().includes(q)) : sec.items }))
@@ -3343,8 +3343,8 @@ route(/^\/reanalysis$/, async () => {
 // A project's page on a team hub (projects/team.py): the team's knowledge first and whose sessions taught it, what
 // changed since this person last looked, who has worked on what, and where to start for someone new to the project.
 // People are credited as the ones a lesson was learned from and never counted: no lessons, sessions or time per person.
-const TEAM_TABS = [["overview", t("Overview")], ["start", t("Start here")], ["kb", t("Knowledge base")], ["terms", t("Glossary & map")],
-  ["lessons", t("Lessons")], ["people", t("People")], ["activity", t("Activity")], ["usage", t("Usage")]];
+const TEAM_TABS = [["overview", t("Overview")], ["start", t("Start here")], ["decisions", t("Decisions")], ["kb", t("Knowledge base")],
+  ["terms", t("Glossary & map")], ["lessons", t("Lessons")], ["people", t("Who to ask")], ["activity", t("Activity")], ["usage", t("Usage")]];
 const TEAM_TAB_OF = { working: "kb", knowledge: "lessons", sessions: "activity" }; // a personal page's tab, from an old link
 function learnedBy(list, { label = true } = {}) { // whose sessions taught a lesson, first finder first
   if (!list || !list.length) return null;
@@ -3359,23 +3359,13 @@ function peopleOf(tm, ids) { // everyone a knowledge base entry's sources were l
   for (const id of ids || []) for (const x of tm.learned_by[id] || []) if (!out.has(x.key)) out.set(x.key, x);
   return [...out.values()];
 }
-function teamKbCard(p, showTab) {
+function teamKbCard(p) { // the Knowledge base tab before there is one: why, and what is waiting for it
   const tm = p.team;
-  if (!p.kb) {
-    const why = tm.engine ? t("No knowledge base yet. The hub writes one once a few lessons have arrived.")
-      : canAdmin() ? tx("No knowledge base: this hub has no analysis engine to write one. Choose one in {settings}.", { settings: h("a", { href: "#/team/settings" }, t("Hub settings")) })
-        : t("No knowledge base: this hub has no analysis engine to write one yet. An admin can choose one in Hub settings.");
-    return h("section", { class: "card team-kb" }, cardHead(t("Knowledge base"), { iconName: "knowledge" }), h("p", { class: "muted" }, why),
-      tm.kb_behind ? h("p", null, tn(tm.kb_behind, "{n} lesson is waiting for it.", "{n} lessons are waiting for it.")) : null);
-  }
-  const data = JSON.parse(p.kb.kb_json || "{}");
-  return h("section", { class: "card rv-hero kb-hero team-kb" },
-    h("div", { class: "rv-kicker" }, icon("knowledge"), t("Knowledge base"), h("span", null, t("updated {ago}", { ago: ago(p.kb.updated_at) })),
-      tm.kb_behind ? h("span", { class: "kb-behind", title: t("Lessons that arrived after the knowledge base was last written. The next synthesis reads them.") },
-        tn(tm.kb_behind, "{n} new lesson since", "{n} new lessons since")) : null),
-    data.tldr && data.tldr.length ? h("ul", { class: "rv-tldr" }, data.tldr.map((x) => h("li", { class: "gloss", html: mdInline(escapeHtml(x)) })))
-      : data.overview ? h("p", { class: "kb-lead" }, plainText(data.overview)) : null,
-    h("button", { class: "link-btn link-arrow", type: "button", onclick: () => showTab("kb") }, t("Open the knowledge base"), icon("arrow")));
+  const why = tm.engine ? t("No knowledge base yet. The hub writes one once a few lessons have arrived.")
+    : canAdmin() ? tx("No knowledge base: this hub has no analysis engine to write one. Choose one in {settings}.", { settings: h("a", { href: "#/team/settings" }, t("Hub settings")) })
+      : t("No knowledge base: this hub has no analysis engine to write one yet. An admin can choose one in Hub settings.");
+  return h("section", { class: "card team-kb" }, cardHead(t("Knowledge base"), { iconName: "knowledge" }), h("p", { class: "muted" }, why),
+    tm.kb_behind ? h("p", null, tn(tm.kb_behind, "{n} lesson is waiting for it.", "{n} lessons are waiting for it.")) : null);
 }
 function movedRow(x) { // a lesson a newer one replaced, and why
   return h("li", null, icon("again"), h("div", null,
@@ -3383,6 +3373,8 @@ function movedRow(x) { // a lesson a newer one replaced, and why
     h("div", { class: "ny-sub" }, [x.reason === "contradicted" ? t("contradicted") : t("outdated"), x.mine ? t("it was yours") : null,
       x.at ? fmtDate(x.at) : null].filter(Boolean).join(" · "), " ", learnedBy(x.by ? x.by.learned_by : x.learned_by, { label: false }))));
 }
+// What changed in meaning since this person last looked: lessons a newer one replaced, questions sessions left open,
+// new lessons (gotchas, fixes, decisions and commands first), lessons someone else found again. Counts stay in one line.
 function sinceCard(tm, showTab) {
   const s = tm.since;
   if (!s) {
@@ -3392,33 +3384,140 @@ function sinceCard(tm, showTab) {
   }
   const lesson = (x) => h("li", null, kindChip(x.kind), h("span", { class: "since-title" }, x.title), learnedBy(x.learned_by, { label: false }));
   const again = (x) => h("li", null, icon("completed"), h("span", { class: "since-title" }, x.by ? x.by.title : x.title), learnedBy(x.learned_by, { label: false }));
-  const empty = !s.sessions && !s.lessons.length && !s.replaced.length && !s.confirmed.length;
+  const ask = (x) => h("li", null, icon("todo"), h("div", null, h("div", null, x.text),
+    h("div", { class: "ny-sub" }, whoTag(x.who, x.key), " · ", h("a", { href: `#/session/${x.session_id}` }, fmtDate(x.at)))));
+  const asks = s.asks || [];
+  const empty = !s.sessions && !s.lessons.length && !s.replaced.length && !s.confirmed.length && !asks.length;
+  const line = [tn(s.sessions, "{n} session", "{n} sessions", { n: fmtNum(s.sessions) }),
+    s.prs ? tn(s.prs, "{n} pull request", "{n} pull requests", { n: fmtNum(s.prs) }) : null,
+    s.people.length ? t("from {names}", { names: s.people.join(", ") }) : null].filter(Boolean).join(" · ");
+  const more = s.lessons_total - s.lessons.length;
   return h("section", { class: "card since" }, cardHead(t("Since your last visit"), { iconName: "sparkles", hint: ago(s.at) }),
     empty ? h("p", { class: "muted" }, t("Nothing new since then.")) : [
-      h("div", { class: "hero-facts" }, fact(tn(s.sessions, "session", "sessions"), fmtNum(s.sessions)),
-        fact(tn(s.lessons_total, "new lesson", "new lessons"), fmtNum(s.lessons_total)),
-        s.prs != null ? fact(tn(s.prs, "pull request", "pull requests"), fmtNum(s.prs)) : null),
-      s.people.length ? h("p", { class: "muted small" }, t("Sessions from {names}", { names: s.people.join(", ") })) : null,
-      s.lessons.length ? [h("div", { class: "subhead" }, t("New lessons")), capped(s.lessons, lesson, 5, "since-list")] : null,
+      h("p", { class: "muted small" }, line),
       s.replaced.length ? [h("div", { class: "subhead" }, t("Replaced by a newer lesson")), capped(s.replaced, movedRow, 4, "since-list")] : null,
+      asks.length ? [h("div", { class: "subhead" }, t("New open questions")), capped(asks, ask, 3, "ny-list")] : null,
+      s.lessons.length ? [h("div", { class: "subhead" }, t("New lessons")), capped(s.lessons, lesson, 5, "since-list"),
+        more > 0 ? h("button", { class: "link-btn", type: "button", onclick: () => showTab("lessons") }, tn(more, "and {n} more in Lessons", "and {n} more in Lessons")) : null] : null,
       s.confirmed.length ? [h("div", { class: "subhead" }, t("Found again by someone else")), capped(s.confirmed, again, 4, "since-list")] : null]);
 }
-function soloCard(tm) { // topics only one person has worked on: who to ask, and where the team is thin
-  if (!tm.solo.length) return null;
-  return h("section", { class: "card solo" }, cardHead(t("Only one person has worked on"), { iconName: "organization", hint: t("worth asking them, or pairing on it") }),
-    h("ul", { class: "solo-list" }, tm.solo.map((x) => h("li", null, h("span", { class: "tag" }, x.topic), whoTag(x.who, x.key)))));
+// Each topic the team worked on in the last weeks (projects/team.py topic_board): how its latest sessions ended, who
+// worked on it (by how recently, never how much), its newest open question, and whether it looks stuck, with the reason.
+// Where only one person has worked on a topic, the closest teammate is named. The machine flags; it never sets a status.
+const TOPICS_SHOWN = 8;
+function stuckWhy(st) {
+  return [st.outcome ? (st.streak > 1 ? tn(st.streak, "the last {n} session ended unfinished", "the last {n} sessions ended unfinished")
+    : t("the last session ended: {outcome}", { outcome: OUTCOME[st.outcome]?.[1] || st.outcome })) : null,
+  st.ask_days ? tn(st.ask_days, "a question has waited {n} day", "a question has waited {n} days") : null].filter(Boolean).join(" · ");
 }
-function teamPeopleCard(tm) {
-  const person = (x) => h("div", { class: "person-row" },
-    h("div", { class: "person-head" }, whoTag(x.who, x.key), x.last ? h("span", { class: "muted small" }, t("last session {ago}", { ago: ago(x.last) })) : null),
-    x.topics.length ? h("div", { class: "ktags" }, x.topics.map((tp) => h("span", { class: "tag" }, tp))) : h("div", { class: "muted small" }, t("No topics recorded yet")));
-  return h("section", { class: "card team-people" }, cardHead(t("Who has worked on what"), { iconName: "organization", hint: t("topics from their sessions here") }),
-    tm.people.length ? h("div", { class: "person-grid" }, tm.people.map(person)) : h("p", { class: "muted" }, t("No one has worked on it yet.")));
+function soloNote(x) {
+  if (!x.solo) return null;
+  const only = x.people[0];
+  return h("div", { class: "tb-solo" }, icon("organization"), x.successor
+    ? tx("only {who} so far · closest: {next}, via {topic}", { who: only.who, next: whoTag(x.successor.who, x.successor.key), topic: x.successor.via })
+    : t("only {who} so far · no one else yet: pair on it or write it down", { who: only.who }));
+}
+function topicRow(x) {
+  const ask = x.ask ? h("div", { class: "tb-ask" }, icon("todo"), h("a", { href: `#/session/${x.ask.session_id}`, title: x.ask.text }, x.ask.text)) : null;
+  return h("li", { class: `tb-row${x.stuck ? " stuck" : ""}` },
+    h("div", { class: "tb-topic" }, h("span", { class: "tag" }, x.topic),
+      x.stuck ? h("div", { class: "tb-why" }, icon("flame"), stuckWhy(x.stuck)) : null),
+    h("div", { class: "tb-dots", "aria-label": t("How its latest sessions ended") }, x.outcomes.map((o) =>
+      h("a", { href: `#/session/${o.id}`, title: [o.title, OUTCOME[o.outcome]?.[1], fmtDate(o.at)].filter(Boolean).join(" · ") }, outcomeMark(o)))),
+    h("div", { class: "tb-main" }, h("div", { class: "who-list" }, x.people.slice(0, 4).map((p) => whoTag(p.who, p.key)),
+      x.people.length > 4 ? h("span", { class: "muted" }, `+${x.people.length - 4}`) : null), soloNote(x), ask),
+    h("div", { class: "tb-last muted small" }, ago(x.last), x.prs ? h("span", null, icon("pr"), fmtNum(x.prs)) : null));
+}
+function topicBoardCard(tm) {
+  const rows = tm.topics.filter((x) => (x.last || "") >= tm.lanes.from);
+  if (!rows.length) return null;
+  rows.sort((a, b) => !!b.stuck - !!a.stuck); // stuck first; otherwise as sent, the most recent first
+  const stuck = rows.filter((x) => x.stuck).length;
+  return h("section", { class: "card topic-board" }, cardHead(t("Topics"), { iconName: "map",
+    hint: [t("the last {n} weeks", { n: tm.lanes.weeks }), stuck ? tn(stuck, "{n} may be stuck", "{n} may be stuck") : null].filter(Boolean).join(" · ") }),
+    capped(rows, topicRow, TOPICS_SHOWN, "tb-list"),
+    h("p", { class: "lo-foot", title: t("Stuck: its latest session ended blocked or abandoned, its last two or more ended unfinished, or the question its latest session left open has waited a week with no session since. A rule of thumb from the sessions: check with the people named.") },
+      t("Topics come from session tags. “May be stuck” is a rule of thumb: hover for it.")));
+}
+// Who to ask about each topic: the people who worked on it, the most recent first. Never how much anyone did.
+function whoToAskPane(tm) {
+  if (!tm.topics.length) return h("div", { class: "card empty" }, t("No one has worked on it yet."));
+  const filter = h("input", { class: "input", type: "search", placeholder: t("Filter topics…"), "aria-label": t("Filter topics") });
+  const list = h("ul", { class: "ask-list" });
+  const row = (x) => h("li", null, h("span", { class: "tag" }, x.topic),
+    h("span", { class: "who-list" }, x.people.map((p) => h("span", { title: t("last on it {ago}", { ago: ago(p.last) }) }, whoTag(p.who, p.key)))),
+    h("span", { class: "muted small" }, ago(x.last)));
+  const fill = () => {
+    const q = filter.value.trim().toLowerCase();
+    const shown = tm.topics.filter((x) => !q || x.topic.includes(q) || x.people.some((p) => (p.who || "").toLowerCase().includes(q)));
+    list.replaceChildren(...(shown.length ? shown.map(row) : [h("li", { class: "muted" }, t("No topics match."))]));
+  };
+  filter.addEventListener("input", fill);
+  fill();
+  return h("section", { class: "card" }, cardHead(t("Who to ask about what"), { iconName: "organization", hint: t("people on each topic, the most recent first"), tools: filter }), list);
+}
+// A lesson's freshness (projects/team.py fresh): when a session last said it, or a nudge to check it when no session has
+// for 90 days while its topic is still worked on.
+function freshNote(f) {
+  if (!f) return null;
+  return f.check ? h("span", { class: "fresh due", title: t("No session has said this for over 90 days, though its topic is still worked on. Check it still holds.") },
+    icon("again"), t("check this still holds"))
+    : h("span", { class: "fresh" }, t("last confirmed {date}", { date: fmtDate(f.confirmed_at) }));
+}
+function kbFresh(tm, ids) { // a knowledge base entry: due a check if one of its lessons is, else when its newest was said
+  const fs = (ids || []).map((id) => tm.fresh?.[id]).filter(Boolean);
+  if (!fs.length) return null;
+  return freshNote(fs.find((f) => f.check) || fs.reduce((a, b) => (a.confirmed_at > b.confirmed_at ? a : b)));
+}
+// The project's decisions as a log, the newest first: each with the session it came from and, once a newer one replaced
+// it, what replaced it and why. Kept, never rewritten.
+function decisionsPane(tm) {
+  if (!tm.decisions.length) return null;
+  const state = { replaced: true };
+  const list = h("ul", { class: "dec-list" });
+  const item = (x) => h("li", { class: `dec${x.status === "superseded" ? " old" : ""}` },
+    h("div", { class: "dec-date muted small" }, fmtDate(x.at)),
+    h("div", null,
+      h("div", null, x.status === "superseded" ? h("s", null, x.title) : h("b", null, x.title)),
+      x.body && x.status !== "superseded" ? mdEl(x.body, "kbody clamp") : null,
+      x.status === "superseded" ? h("div", { class: "dec-by" }, icon("again"),
+        x.by ? tx("replaced {date} by {title}", { date: fmtDate(x.replaced_at), title: h("b", null, x.by.title) })
+          : t("replaced {date}", { date: fmtDate(x.replaced_at) }),
+        x.reason ? h("span", { class: "muted" }, ` · ${x.reason === "contradicted" ? t("contradicted") : x.reason === "duplicate" ? t("found again") : t("outdated")}`) : null) : null,
+      h("div", { class: "ny-sub" }, learnedBy(x.learned_by, { label: false }),
+        x.session?.id ? [" ", h("a", { href: `#/session/${x.session.id}` }, x.session.title || t("this session"))] : null)));
+  const fill = () => list.replaceChildren(...tm.decisions.filter((x) => state.replaced || x.status !== "superseded").slice().reverse().map(item));
+  fill();
+  const replaced = tm.decisions.filter((x) => x.status === "superseded").length;
+  return h("section", { class: "card" }, cardHead(t("Decisions"), { iconName: "decision", hint: t("the newest first; a replaced one stays, with what replaced it"),
+    tools: replaced ? h("label", { class: "check" }, h("input", { type: "checkbox", checked: true, onchange: (e) => { state.replaced = e.target.checked; fill(); } }),
+      tn(replaced, "Show {n} replaced", "Show {n} replaced")) : null }), list);
+}
+// The kinds of work week by week (projects/team.py work_mix), for the project: how much was building, fixing, upkeep or
+// exploring, how many sessions ended unfinished, and rework (a fix on a topic within 14 days of a feature session there).
+const MIX_KINDS = [["build", t("Building")], ["fix", t("Fixing")], ["upkeep", t("Upkeep")], ["explore", t("Exploring")], ["other", t("Other")]];
+function workMixCard(mix) {
+  if (!mix || !mix.length) return null;
+  const weeks = [], have = Object.fromEntries(mix.map((w) => [w.week, w]));
+  for (let d0 = new Date(`${mix[0].week}T00:00:00`); d0 <= new Date(`${mix[mix.length - 1].week}T00:00:00`); d0.setDate(d0.getDate() + 7)) {
+    const key = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, "0")}-${String(d0.getDate()).padStart(2, "0")}`;
+    weeks.push(have[key] || { week: key, sessions: 0, unfinished: 0, rework: 0 });
+  }
+  const top = Math.max(1, ...weeks.map((w) => w.sessions));
+  const row = (w) => h("div", { class: "mix-row" },
+    h("span", { class: "mix-week muted small" }, fmtDate(`${w.week}T00:00:00`)),
+    h("div", { class: "mix-bar", role: "img", "aria-label": MIX_KINDS.filter(([k]) => w[k]).map(([k, l]) => `${l} ${w[k]}`).join(", ") || t("no sessions") },
+      MIX_KINDS.filter(([k]) => w[k]).map(([k, l]) => h("i", { class: `mix-${k}`, style: { width: `${(w[k] / top) * 100}%` }, title: `${l}: ${w[k]}` }))),
+    h("span", { class: "mix-n small" }, [tn(w.sessions, "{n} session", "{n} sessions", { n: fmtNum(w.sessions) }),
+      w.unfinished ? t("{n} unfinished", { n: fmtNum(w.unfinished) }) : null, w.rework ? t("{n} rework", { n: fmtNum(w.rework) }) : null].filter(Boolean).join(" · ")));
+  return h("section", { class: "card work-mix" }, cardHead(t("Kinds of work"), { iconName: "calendar",
+    hint: t("week by week · rework: a fix on a topic within 14 days of building it") }),
+    legendKey(MIX_KINDS.map(([k, l]) => [`mix-${k}`, l])), h("div", { class: "mix-rows" }, weeks.map(row)));
 }
 function startHerePane(tm) { // for someone new to the project: what the team learned the hard way, most trusted first
   const item = (x) => h("li", { class: "start-item" },
     h("div", null, h("b", null, x.title), " ", stageTag(x.stage, x.confirmations, null, { quiet: true })),
-    x.body ? mdEl(x.body, "kbody clamp") : null, learnedBy(x.learned_by));
+    x.body ? mdEl(x.body, "kbody clamp") : null, h("div", { class: "start-foot" }, learnedBy(x.learned_by), freshNote(x)));
   const list = (title, ic, xs, none) => h("section", { class: "card start-card" }, cardHead(title, { iconName: ic }),
     xs.length ? h("ul", { class: "start-list" }, xs.map(item)) : h("p", { class: "muted" }, none));
   const ask = tm.people.filter((x) => x.topics.length).slice(0, 6);
@@ -3486,8 +3585,8 @@ function teamLessonsPane(p, tm) { // every lesson, narrowed to a person's or a k
   const box = h("div");
   const card = (k) => {
     const el = knowledgeCard(k, { compact: true });
-    const by = learnedBy(tm.learned_by[k.id]);
-    if (by) el.querySelector(".kfoot-meta")?.prepend(by);
+    const by = learnedBy(tm.learned_by[k.id]), fresh = freshNote(tm.fresh?.[k.id]);
+    for (const x of [fresh, by]) if (x) el.querySelector(".kfoot-meta")?.prepend(x);
     return el;
   };
   const draw = () => {
@@ -3547,20 +3646,22 @@ function teamTermsPane(p, params) {
   pane.open = () => requestAnimationFrame(() => draw()); // drawn once the tab shows: the mindmap measures its canvas
   return pane;
 }
-function teamPanes(p, { sessions, usage }, showTab, params) {
+function teamPanes(p, { sessions, usage }, showTab, params) { // Overview: what changed, what needs someone, then each topic
   const tm = p.team;
-  const side = [needsYouCard(p), soloCard(tm)].filter(Boolean);
-  const since = sinceCard(tm, showTab);
+  const needs = needsYouCard(p), since = sinceCard(tm, showTab);
+  const behind = p.kb && tm.kb_behind ? h("p", { class: "lo-foot" },
+    tn(tm.kb_behind, "{n} lesson arrived after the knowledge base was written: the next synthesis reads it.", "{n} lessons arrived after the knowledge base was written: the next synthesis reads them.")) : null;
   return {
-    overview: h("div", { class: "grid" }, teamKbCard(p, showTab),
-      side.length ? h("div", { class: "grid cols-main", style: { alignItems: "start" } }, since, h("div", { class: "grid", style: { alignContent: "start" } }, side)) : since,
-      lanesCard(tm.lanes)),
+    overview: h("div", { class: "grid" },
+      needs ? h("div", { class: "grid cols-2", style: { alignItems: "start" } }, since, needs) : since,
+      topicBoardCard(tm)),
     start: startHerePane(tm),
-    kb: h("div", { class: "grid" }, casesCard(tm), kbView(p, false, { team: tm })),
+    decisions: decisionsPane(tm),
+    kb: h("div", { class: "grid" }, p.kb ? null : teamKbCard(p), behind, casesCard(tm), p.kb ? kbView(p, false, { team: tm }) : null),
     terms: p.glossary.length ? teamTermsPane(p, params) : null,
     lessons: teamLessonsPane(p, tm),
-    people: h("div", { class: "grid" }, teamPeopleCard(tm), soloCard(tm)),
-    activity: h("div", { class: "grid" }, leftOffCard(p.recent), timelineCard(p.timeline), sessions),
+    people: whoToAskPane(tm),
+    activity: h("div", { class: "grid" }, workMixCard(tm.mix), lanesCard(tm.lanes), leftOffCard(p.recent), timelineCard(p.timeline), sessions),
     usage: canAdmin() ? usage : null,
   };
 }

@@ -1,6 +1,8 @@
 """A project's page on a hub with people (/api/project → team, projects/team.py): whose sessions each lesson came from,
-lessons two people hit separately, what changed since this person's last visit, who has worked on what with no count
-per person, and where to start for someone new. Someone limited to projects gets only theirs."""
+lessons two people hit separately, what changed since this person's last visit, each topic's state (outcomes, open
+question, stuck and why, who to ask, a successor where only one person knows it) with no count per person, lessons due
+a check, the decision log, the week-by-week mix of work, and where to start for someone new. Someone limited to
+projects gets only theirs."""
 
 import json
 from datetime import timedelta
@@ -95,10 +97,62 @@ def test_who_has_worked_on_what_without_counting_anyone(limited):  # noqa: F811
     assert all(set(x) == {"who", "key", "last", "topics"} for x in team["people"])  # no sessions, time or lessons per person
     bob = next(x for x in team["people"] if x["who"] == "Bob")
     assert bob["topics"] == ["ariba-api", "deploy"]
-    # a topic only one person has worked on, in more than one session
-    assert team["solo"] == [{"topic": "ariba-api", "who": "Bob", "key": bob["key"]}]
+    box = next(x for x in team["people"] if x["who"] == "build-box")
+    topics = {x["topic"]: x for x in team["topics"]}
+    # a topic only one person has worked on, in more than one session: the closest teammate is named as successor
+    ariba = topics["ariba-api"]
+    assert ariba["solo"] and ariba["successor"] == {"who": "build-box", "key": box["key"], "via": "deploy"}
+    assert [x["outcome"] for x in ariba["outcomes"]] == ["completed", "blocked"]  # oldest first
+    assert ariba["stuck"] == {"outcome": "blocked", "streak": 1}  # its last session ended blocked
+    # people by how recently they worked on it, never how much
+    deploy = topics["deploy"]
+    assert [x["who"] for x in deploy["people"]] == ["build-box", "Bob"] and all(set(x) == {"who", "key", "last"} for x in deploy["people"])
+    assert not deploy["solo"] and deploy["successor"] is None and deploy["stuck"] is None and deploy["prs"] == 1  # both name pull/1: each PR once
     lanes = {x["who"]: [s["id"] for s in x["sessions"]] for x in team["lanes"]["people"] if x["who"] != hub}
     assert lanes == {"Bob": [BOB_SID, BOB_SID2], "build-box": [BOX_SID, RAW_SID]}  # an admin sees the one not analyzed
+    order = [x["who"] for x in team["lanes"]["people"]]
+    assert order.index("build-box") < order.index("Bob")  # the most recent first, not the most sessions
+
+
+def test_a_question_left_waiting_and_rework_on_a_topic(limited):  # noqa: F811
+    _team(limited)
+    conn = limited["conn"]
+    built, fixed = "77777777-2222-4333-8444-555555555551", "77777777-2222-4333-8444-555555555552"
+    _session(conn, built, MACHINE, PROJECTS, "Build the importer", days_ago=11, tags=["importer"])
+    _session(conn, fixed, BOX, PROJECTS, "Fix the importer", days_ago=9, tags=["importer"], outcome="partial")
+    conn.execute("UPDATE sessions SET work_types_json = '[\"feature\"]' WHERE id = ?", (built,))
+    conn.execute("UPDATE sessions SET work_types_json = '[\"bugfix\"]', open_threads_json = ? WHERE id = ?",
+                 (json.dumps(["Decide whether to keep the CSV path", "Tests were slow"]), fixed))
+    conn.commit()
+    team = _project(limited)[1]["team"]
+    importer = next(x for x in team["topics"] if x["topic"] == "importer")
+    assert importer["ask"] == {"text": "Decide whether to keep the CSV path", "session_id": fixed, "at": importer["last"]}
+    assert importer["stuck"] == {"ask_days": 9}  # one partial end isn't stuck; the question no later session took up is
+    weeks = team["mix"]
+    assert sum(w["build"] for w in weeks) >= 1 and sum(w["fix"] for w in weeks) == 1
+    assert sum(w["rework"] for w in weeks) == 1 and sum(w["unfinished"] for w in weeks) >= 2  # the fix and Bob's blocked one
+    assert all("who" not in w and "key" not in w for w in weeks)  # the project's, never anyone's
+
+
+def test_lessons_due_a_check_and_the_decision_log(limited):  # noqa: F811
+    ids = _team(limited)
+    conn = limited["conn"]
+    old = "77777777-2222-4333-8444-555555555553"
+    _session(conn, old, MACHINE, PROJECTS, "Long ago", days_ago=120, tags=["deploy"])
+    stale = _lesson(conn, old, PROJECTS, "Restart the worker after deploys", kind="command")
+    new = _lesson(conn, BOX_SID, PROJECTS, "Keep the SPM token in the vault", kind="decision")
+    conn.execute("UPDATE knowledge SET status = 'superseded', superseded_by = ?, superseded_reason = 'outdated', "
+                 "superseded_at = ? WHERE id = ?", (new, to_iso(utcnow()), ids["bob"]))
+    conn.commit()
+    team = _project(limited)[1]["team"]
+    # no session has said it for 120 days, and deploys are still worked on: due a check
+    assert team["fresh"][str(stale)]["check"] and team["fresh"][str(stale)]["confirmed_at"].startswith(to_iso(utcnow() - timedelta(days=120))[:10])
+    assert not team["fresh"][str(ids["shared"])]["check"]  # stated again yesterday
+    # decisions oldest first, a replaced one kept with what replaced it
+    log = [x for x in team["decisions"]]
+    assert [x["id"] for x in log] == [ids["bob"], new]
+    assert log[0]["status"] == "superseded" and log[0]["by"]["id"] == new and log[0]["reason"] == "outdated"
+    assert log[0]["session"] == {"id": BOB_SID2, "title": "Bob again"}
 
 
 def test_since_your_last_visit(limited):  # noqa: F811
@@ -162,6 +216,7 @@ def test_pull_requests_are_counted_only_for_those_shown_them(limited):  # noqa: 
         conn.commit()
         news = _project(limited, headers=headers)[1]["team"]["since"]
         assert news["prs"] == (None if who else 4)
+        assert all(x["prs"] is None for x in _project(limited, headers=headers)[1]["team"]["topics"]) == bool(who)
         assert news["sessions"] == (3 if who else 5)  # the hub's own and the one not analyzed: not in Bob's view
 
 

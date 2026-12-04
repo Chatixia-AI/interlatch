@@ -2747,15 +2747,11 @@ label.hub-pick { gap: 6px; }
 .kb-by { margin-top: 4px; }
 .kfoot-meta .learned-by { margin-right: 6px; }
 .team-kb .kb-behind { color: var(--warning-ink); }
-.since-list, .solo-list, .start-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 10px; }
+.since-list, .start-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 10px; }
 .since-list li { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; font-size: 13px; }
 .since-list li > .icon { width: 14px; height: 14px; color: var(--muted); margin-top: 3px; flex: none; }
 .since-title, .since-list li > div { flex: 1 1 200px; min-width: 0; }
-.solo-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .start-item .kbody { margin: 4px 0; font-size: 13px; }
-.person-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-.person-row { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
-.person-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .case-list { display: grid; gap: 16px; }
 .case-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .case-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
@@ -2767,6 +2763,57 @@ label.hub-pick { gap: 6px; }
 .lane-name { fill: var(--ink-2); }
 .mini-legend .sw[class*="s-"] { background: var(--s); }
 .lesson-filters { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+/* the topic board (topicBoardCard): one row per topic, stuck ones first with the reason */
+.tb-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; }
+.tb-row { display: grid; grid-template-columns: minmax(110px, 190px) 116px minmax(0, 1fr) auto; gap: 6px 14px; align-items: start; padding: 9px 0; font-size: 13px; }
+.tb-row + .tb-row { border-top: 1px solid var(--border); }
+.tb-topic .tag { font-size: 12.5px; color: var(--ink); margin: 0; }
+.tb-why { display: flex; gap: 5px; align-items: flex-start; margin-top: 4px; font-size: 12px; color: var(--warning-ink); }
+.tb-why .icon, .tb-solo .icon, .tb-ask .icon, .tb-last .icon, .dec-by .icon { width: 13px; height: 13px; flex: none; margin-top: 2px; }
+.tb-dots { display: flex; gap: 3px; padding-top: 2px; }
+.tb-dots a { display: inline-flex; }
+.tb-main { display: grid; gap: 4px; min-width: 0; }
+.tb-main .who-list, .ask-list .who-list { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; }
+.tb-solo, .tb-ask { display: flex; gap: 5px; align-items: flex-start; font-size: 12px; color: var(--muted); min-width: 0; }
+.tb-ask a { color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.tb-last { display: flex; gap: 8px; white-space: nowrap; padding-top: 2px; }
+.tb-last span { display: inline-flex; gap: 3px; align-items: center; }
+@media (max-width: 720px) {
+  .tb-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .tb-main { grid-column: 1 / -1; }
+  .tb-last { grid-row: 1; grid-column: 2; }
+  .tb-dots { grid-column: 1; }
+}
+.ask-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; }
+.ask-list li { display: grid; grid-template-columns: minmax(110px, 0.6fr) minmax(0, 2fr) auto; gap: 10px; align-items: center; padding: 7px 0; font-size: 13px; }
+.ask-list li + li { border-top: 1px solid var(--border); }
+.ask-list .tag { margin: 0; justify-self: start; }
+.fresh { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.fresh.due { color: var(--warning-ink); }
+.fresh .icon { width: 12px; height: 12px; }
+.start-foot { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.kb-by { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+.dec-list { list-style: none; margin: 4px 0 0; padding: 0; display: grid; }
+.dec-list li { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 12px; padding: 10px 0; font-size: 13.5px; }
+.dec-list li + li { border-top: 1px solid var(--border); }
+.dec-list li.old { color: var(--muted); }
+.dec-list .kbody { margin: 4px 0; font-size: 13px; }
+.dec-date { padding-top: 2px; }
+.dec-by { display: flex; gap: 5px; align-items: flex-start; flex-wrap: wrap; margin-top: 3px; font-size: 12.5px; color: var(--ink-2); }
+.dec-list .ny-sub { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 4px; font-size: 12px; color: var(--muted); }
+/* the kinds of work week by week (workMixCard) */
+.mix-rows { display: grid; gap: 6px; margin-top: 10px; }
+.mix-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) minmax(0, 190px); gap: 10px; align-items: center; }
+.mix-bar { display: flex; height: 12px; gap: 2px; }
+.mix-bar i { display: block; height: 100%; border-radius: 3px; min-width: 3px; }
+.mix-n { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mix-build, .mini-legend .sw.mix-build { background: var(--series-1); }
+.mix-fix, .mini-legend .sw.mix-fix { background: var(--series-2); }
+.mix-upkeep, .mini-legend .sw.mix-upkeep { background: var(--series-3); }
+.mix-explore, .mini-legend .sw.mix-explore { background: var(--series-4); }
+.mix-other, .mini-legend .sw.mix-other { background: var(--muted); }
+.work-mix .mini-legend { flex-wrap: wrap; gap: 4px 12px; }
+@media (max-width: 560px) { .mix-row { grid-template-columns: 52px minmax(0, 1fr); } .mix-n { grid-column: 2; } }
 .lesson-filters .check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 
 /* the browser extension's install guide (Settings › Browser extension) */
