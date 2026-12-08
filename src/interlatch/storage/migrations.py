@@ -1,17 +1,56 @@
 """Bringing an archive up to the current schema: every statement in SCHEMA is idempotent, so an upgrade re-runs
-it, adds the columns an older archive lacks, and then does the few data changes a version needed."""
+it, adds the columns an older archive lacks, and then runs the data changes an upgrade needs — each one a named
+step, recorded in the migrations table once it has run, so no step is skipped or repeated whatever the version
+number says."""
 
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from .schema import SCHEMA, SCHEMA_VERSION
 
 
+@dataclass(frozen=True)
+class UpgradeStep:
+    """One data change an upgrade makes, under its own name. legacy_gate is the user_version test the step was
+    gated on before steps had names: an archive with no record of the step counts as having it once its version
+    is past the gate — the old code ran it on the way up, or the archive was made by a release that never held
+    the data the step changes. A step with no gate is never counted that way: unrecorded means not run."""
+
+    name: str
+    run: Callable[[sqlite3.Connection], object]
+    legacy_gate: Callable[[int], bool] | None = None
+
+    def seeded(self, current: int) -> bool:
+        """The step's effect is already in an archive at this version, though nothing recorded it (see above)."""
+        return self.legacy_gate is not None and not self.legacy_gate(current)
+
+
+def _recorded_steps(conn: sqlite3.Connection) -> set[str]:
+    """The upgrade steps this archive has a record of. An archive made before steps were recorded by name has
+    no migrations table yet: that reads as no records."""
+    try:
+        rows = conn.execute("SELECT name FROM migrations").fetchall()
+    except sqlite3.OperationalError:
+        return set()
+    return {row[0] for row in rows}
+
+
+def _record_step(conn: sqlite3.Connection, step: UpgradeStep) -> None:
+    conn.execute("INSERT INTO migrations(name, schema_version) VALUES (?, ?)", (step.name, SCHEMA_VERSION))
+
+
 def init_schema(conn: sqlite3.Connection) -> None:
-    """Create or upgrade the schema. Every statement is idempotent, so additive migrations just re-run it."""
+    """Create or upgrade the schema. Every statement is idempotent, so additive migrations just re-run it; the
+    data changes are the named steps of UPGRADE_STEPS, each run once and recorded — never gated on the version
+    number, which only marks the tables an archive has: two branches can claim the same number with different
+    steps, and the number alone cannot say which ones an archive has had."""
     current = conn.execute("PRAGMA user_version").fetchone()[0]
-    if current >= SCHEMA_VERSION:
+    recorded = _recorded_steps(conn)
+    pending = [step for step in UPGRADE_STEPS if step.name not in recorded and not step.seeded(current)]
+    if current >= SCHEMA_VERSION and not pending:
         return
     statements = list(_statements(SCHEMA))
     tables = [st for st in statements if st.upper().startswith("CREATE TABLE")]
@@ -22,11 +61,14 @@ def init_schema(conn: sqlite3.Connection) -> None:
     for st in statements:
         if st not in tables:
             conn.execute(st)
-    if current < 8:
-        _derive_maturity_stages(conn)
-    if 0 < current < 20:
-        scrub_analyses(conn)
-    conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    for step in UPGRADE_STEPS:
+        if step.name in recorded:
+            continue
+        if not step.seeded(current):
+            step.run(conn)
+        _record_step(conn, step)
+    if current < SCHEMA_VERSION:
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
     conn.commit()
 
 
@@ -108,3 +150,12 @@ def scrub_analyses(conn: sqlite3.Connection) -> dict:
                          [*changed.values(), r["id"]])
             lessons += 1
     return {"sessions_cleared": cleared, "sessions_redacted": len(sessions), "lessons_redacted": lessons}
+
+
+# The data changes an upgrade makes, in the order they were introduced. A new one goes here, under its own
+# name and with no legacy_gate — never gate a step on SCHEMA_VERSION: the number is only a marker of the
+# tables an archive has, and two steps may share it.
+UPGRADE_STEPS = (
+    UpgradeStep("derive-maturity-stages", _derive_maturity_stages, legacy_gate=lambda v: v < 8),
+    UpgradeStep("scrub-remote-analyses", scrub_analyses, legacy_gate=lambda v: 0 < v < 20),
+)

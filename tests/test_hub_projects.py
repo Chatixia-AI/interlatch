@@ -386,7 +386,7 @@ def test_shared_projects_on_the_dashboard(limited):
 
 
 # tables a limited connection leaves as they are: the hub's own records, which only endpoints outside LIMITED_GET read
-UNSHADOWED = {"hub_projects", "kv", "machines", "people", "people_audit", "people_codes", "people_tokens"}
+UNSHADOWED = {"hub_projects", "kv", "machines", "migrations", "people", "people_audit", "people_codes", "people_tokens"}
 
 
 def test_every_table_is_filtered_for_a_limited_person_or_listed_as_safe(synced):

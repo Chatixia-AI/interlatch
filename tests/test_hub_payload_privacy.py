@@ -154,6 +154,7 @@ def test_schema_20_clears_what_a_hub_kept(tmp_path):
                  "case_json) VALUES ('r1', 'gotcha', ?, 'b', 'project', 'analysis', 'fp', 'now', 'now', ?)",
                  (f"Lesson {GITHUB}", json.dumps({"scene": f"key {AWS}"})))
     conn.execute("PRAGMA user_version = 19")  # as a hub before this fix left it
+    conn.execute("DELETE FROM migrations")  # and with no upgrade step recorded by name
     conn.commit()
     conn.close()
 
