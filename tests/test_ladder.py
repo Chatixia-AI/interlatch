@@ -174,6 +174,7 @@ def test_migration_derives_stages_for_existing_items(tmp_path, version):
                  "('fix', 'a', 'low', 'analysis', 0, 'f1'), ('fix', 'b', 'high', 'memory', 0, 'f2'), ('fix', 'c', 'high', 'analysis', 1, 'f3')")
     conn.execute("UPDATE knowledge SET stage = 'provisional'")
     conn.execute(f"PRAGMA user_version = {version}")
+    conn.execute("DELETE FROM migrations")  # an archive that old has no steps recorded by name
     conn.commit()
     init_schema(conn)
     assert [r[0] for r in conn.execute("SELECT stage FROM knowledge ORDER BY fingerprint")] == ["wip", "established", "canonical"]

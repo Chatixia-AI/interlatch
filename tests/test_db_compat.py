@@ -18,6 +18,7 @@ import pytest
 from interlatch.application.records import session_record
 from interlatch.application.search import search_knowledge, search_sessions
 from interlatch.interfaces.exports.markdown import session_markdown
+from interlatch.storage import migrations
 from interlatch.storage.schema import SCHEMA, SCHEMA_VERSION
 from interlatch.storage.sqlite import connect
 
@@ -143,3 +144,41 @@ def test_opening_again_changes_nothing(old_archive):
     first = _dump(db)
     connect(db).close()
     assert _dump(db) == first
+
+
+def test_upgrade_steps_run_once_each_at_the_current_version(tmp_path, monkeypatch):
+    """Two steps can share one schema version number: what has run is recorded by name, so an archive already
+    at the current version still gets the steps it lacks, and no step runs twice."""
+    conn = connect(tmp_path / "a.db")
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+        ran = []
+        monkeypatch.setattr(migrations, "UPGRADE_STEPS", (
+            migrations.UpgradeStep("step-one", lambda c: ran.append("one")),
+            migrations.UpgradeStep("step-two", lambda c: ran.append("two")),
+        ))
+        migrations.init_schema(conn)
+        assert ran == ["one", "two"]
+        migrations.init_schema(conn)
+        assert ran == ["one", "two"]
+    finally:
+        conn.close()
+
+
+def test_only_the_step_an_archive_lacks_runs(tmp_path, monkeypatch):
+    """An archive one branch upgraded has that branch's step recorded; a step merged in from another branch,
+    under the same version number, is the only one that runs."""
+    conn = connect(tmp_path / "a.db")
+    try:
+        ran = []
+        monkeypatch.setattr(migrations, "UPGRADE_STEPS", (
+            migrations.UpgradeStep("step-one", lambda c: ran.append("one")),
+            migrations.UpgradeStep("step-two", lambda c: ran.append("two")),
+        ))
+        conn.execute("INSERT INTO migrations(name, schema_version) VALUES (?, ?)",
+                     ("step-one", SCHEMA_VERSION))  # as the branch that added step-one left it
+        conn.commit()
+        migrations.init_schema(conn)
+        assert ran == ["two"]
+    finally:
+        conn.close()

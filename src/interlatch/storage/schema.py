@@ -1,13 +1,21 @@
-"""The archive's tables, as one idempotent script, and the version an archive records once it has them."""
+"""The archive's tables, as one idempotent script, and the version an archive records once it has them. The
+version marks the tables only: the data changes an upgrade makes are named steps in migrations.py, recorded
+by name, never gated on this number."""
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 24  # 24: knowledge_links and knowledge.links_hash, the known things each lesson names (knowledge/links.py)
+SCHEMA_VERSION = 25  # 24: knowledge_links and knowledge.links_hash, the known things each lesson names (knowledge/links.py)
+                     # 25: migrations, the upgrade steps an archive has had (storage/migrations.py)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS kv (
     key TEXT PRIMARY KEY,
     value TEXT
+);
+
+CREATE TABLE IF NOT EXISTS migrations (          -- the upgrade steps an archive has had (storage/migrations.py)
+    name TEXT PRIMARY KEY,                       -- the step's name in UPGRADE_STEPS
+    schema_version INTEGER NOT NULL              -- the SCHEMA_VERSION it ran under
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
