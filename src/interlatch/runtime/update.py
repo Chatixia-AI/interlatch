@@ -30,6 +30,7 @@ from urllib.parse import unquote, urlparse
 from urllib.request import Request, urlopen
 
 from .. import __version__
+from ..core.git import run_git
 from ..core.i18n import tr
 
 log = logging.getLogger("interlatch.update")
@@ -180,8 +181,7 @@ def _git(source: str, *args: str) -> str | None:
     if not git:
         return None
     try:
-        r = subprocess.run([git, "-C", str(Path(source).expanduser()), *args], capture_output=True, text=True, timeout=5,
-                           stdin=subprocess.DEVNULL)
+        r = run_git(Path(source).expanduser(), *args, git=git)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout if r.returncode == 0 else None

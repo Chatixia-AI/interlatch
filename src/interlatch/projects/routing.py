@@ -11,6 +11,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from ..core.config import Config
+from ..core.git import run_git
 from ..core.machine import local_machine
 from ..core.paths import is_abs_path, normalize_project_path, path_kind
 
@@ -41,14 +42,14 @@ def git_info(path: str) -> tuple[str, str] | None:
     if not path or not Path(path).is_dir() or not shutil.which("git"):
         return None
     try:
-        top = subprocess.run(["git", "-C", path, "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=5)
+        top = run_git(path, "rev-parse", "--show-toplevel")
         if top.returncode != 0:
             return None
-        remotes = subprocess.run(["git", "-C", path, "remote"], capture_output=True, text=True, timeout=5).stdout.split()
+        remotes = run_git(path, "remote").stdout.split()
         if not remotes:
             return None
         name = "origin" if "origin" in remotes else remotes[0]
-        url = subprocess.run(["git", "-C", path, "remote", "get-url", name], capture_output=True, text=True, timeout=5).stdout
+        url = run_git(path, "remote", "get-url", name).stdout
     except (OSError, subprocess.SubprocessError):
         return None
     remote = normalize_remote(url)

@@ -30,6 +30,7 @@ from pathlib import Path
 from collections.abc import Callable
 
 from ..core.config import Config
+from ..core.git import run_git
 from ..core.i18n import tr
 from ..core.util import dumps, loads, one_line, parse_ts, utcnow
 
@@ -370,8 +371,7 @@ def _git(cwd: Path, *args: str, timeout: float = 5) -> subprocess.CompletedProce
     if not shutil.which("git"):
         return None
     try:
-        return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        return run_git(cwd, *args, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
 
