@@ -11,6 +11,7 @@ import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from ..core.git import run_git
 from ..core.paths import is_abs_path
 from ..core.util import loads, parse_ts, to_iso
 
@@ -141,7 +142,7 @@ def repo_state(path: str) -> dict | None:
     oldest one's date; none counted in a repository without remotes.
 
     Only reads: no lock is taken, so an agent working in the folder isn't disturbed, and the repository's own config
-    can't make git run anything (fsmonitor, hooks)."""
+    can't make git run anything (core.git.run_git overrides every program-naming key)."""
     if not path or not is_abs_path(path) or not os.path.isdir(path):
         return None
 
@@ -218,12 +219,10 @@ def repo_state(path: str) -> dict | None:
 
 
 def _git(cwd: str, *args: str) -> str | None:
-    """git's output in a folder, None when it fails. Reads only: no optional lock is taken, so an agent working there
-    isn't disturbed, and the repository's own config can't make git run anything (fsmonitor, hooks). Raises OSError
-    without git, and subprocess.TimeoutExpired after GIT_TIMEOUT."""
-    out = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", cwd, *args],
-                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT,
-                         env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"})
+    """git's output in a folder, None when it fails. Reads only, through core.git.run_git: no optional lock is
+    taken, so an agent working there isn't disturbed, and the repository's own config can't make git run
+    anything. Raises OSError without git, and subprocess.TimeoutExpired after GIT_TIMEOUT."""
+    out = run_git(cwd, *args, timeout=GIT_TIMEOUT)
     return out.stdout if out.returncode == 0 else None
 
 

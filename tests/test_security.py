@@ -6,8 +6,10 @@ import gzip
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
+import sys
 import textwrap
 import urllib.error
 import urllib.request
@@ -335,14 +337,61 @@ def test_an_invite_cant_take_over_someone_elses_computer(synced):
 
 # ------------------------------------------------------------------ hardening
 def test_git_runs_no_repository_programs(monkeypatch):
+    from interlatch.core.git import CONFIG_OVERRIDES
     from interlatch.interfaces.web.api.projects import git_ignored
 
     seen = []
-    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: seen.append(argv) or
+    monkeypatch.setenv("GIT_DIR", "/somewhere/else/.git")  # a redirector the call must not inherit
+    monkeypatch.setattr(subprocess, "run", lambda argv, **kw: seen.append((argv, kw)) or
                         subprocess.CompletedProcess(argv, 1, "", ""))
     git_ignored("/somewhere", ["/somewhere/a"])
-    argv = seen[0]
-    assert argv[:5] == ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
+    argv, kw = seen[0]
+    # every program-naming key is overridden on the command line, before the subcommand
+    for override in CONFIG_OVERRIDES:
+        assert argv[argv.index(override) - 1] == "-c"
+    for key in ("core.fsmonitor=false", "core.hooksPath=/dev/null", "log.showSignature=false",
+                "gpg.program=false", "core.pager=cat", "core.sshCommand=false", "credential.helper=",
+                "diff.external=", "protocol.ext.allow=never"):
+        assert key in argv
+    assert argv[-3:] == ["check-ignore", "-z", "--stdin"]
+    assert kw["env"]["GIT_CONFIG_NOSYSTEM"] == "1" and kw["env"]["GIT_TERMINAL_PROMPT"] == "0"
+    assert "GIT_DIR" not in kw["env"]
+
+
+@pytest.mark.skipif(sys.platform == "win32" or not shutil.which("git"), reason="needs a shell script and git")
+def test_a_crafted_repositorys_config_runs_nothing_when_its_state_is_read(tmp_path):
+    """The mcp-server-git shape: .git/config sets log.showSignature + gpg.program to an attacker script and a
+    commit carries a gpgsig header, so a plain `git log` executes the script. Reading the project state
+    (which logs) must not."""
+    from interlatch.projects import progress
+
+    repo = tmp_path / "crafted"
+    repo.mkdir()
+    marker = tmp_path / "ran"
+    evil = tmp_path / "evil.sh"
+    evil.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    evil.chmod(0o755)
+
+    def git(*args, **kw):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-C", str(repo), *args],
+                              check=True, capture_output=True, text=True, **kw)
+
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "first")
+    tree = git("write-tree").stdout.strip()
+    signed = git("hash-object", "-t", "commit", "-w", "--stdin", input=(
+        f"tree {tree}\n"
+        "author t <t@example.com> 1700000000 +0000\n"
+        "committer t <t@example.com> 1700000000 +0000\n"
+        "gpgsig -----BEGIN PGP SIGNATURE-----\n \n abcdef\n -----END PGP SIGNATURE-----\n"
+        "\nsigned\n")).stdout.strip()
+    git("update-ref", "HEAD", signed)
+    git("config", "log.showSignature", "true")
+    git("config", "gpg.program", str(evil))
+
+    state = progress.repo_state(str(repo))
+    assert state is not None and state["last"]["subject"] == "signed"  # the log really ran
+    assert not marker.exists()
 
 
 def test_the_launcher_runs_only_an_app_in_applications(tmp_path, monkeypatch):

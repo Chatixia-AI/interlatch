@@ -8,6 +8,7 @@ from pathlib import Path
 
 from ....projects.chat_links import CONFIRMED_SQL
 from ....analysis.runners.factory import BACKENDS, make_runner
+from ....core.git import run_git
 from ....core.i18n import tr
 from ....core.paths import abs_path_sql, clean_abs_path, is_abs_path, normalize_project_path, path_kind, path_variants
 from ....core.util import loads, to_iso, utcnow
@@ -626,10 +627,8 @@ def git_ignored(root: str, paths: list[str]) -> set[str]:
     if not paths:
         return set()
     try:
-        # root comes from the request: a repository's own config may not run anything (fsmonitor, hooks)
-        out = subprocess.run(["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", root,
-                              "check-ignore", "-z", "--stdin"], input="\0".join(paths) + "\0",
-                             capture_output=True, text=True, timeout=10)
+        # root comes from the request: a repository's own config may not run anything (core.git.run_git)
+        out = run_git(root, "check-ignore", "-z", "--stdin", input="\0".join(paths) + "\0", timeout=10)
     except (OSError, subprocess.SubprocessError):
         return set()
     if out.returncode not in (0, 1):  # 1 means nothing is ignored; 128 is not a repository, or a path outside it
