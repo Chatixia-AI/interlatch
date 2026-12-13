@@ -198,6 +198,11 @@ def cmd_export(args) -> int:
     from ...exports.vault import export_markdown
 
     cfg = load_cfg()
+    if args.lessons:
+        if args.sessions:
+            print("--lessons exports a project's lessons, not sessions: leave out the session ids", file=sys.stderr)
+            return 2
+        return _export_lessons(cfg, args)
     if args.sessions:
         return _export_sessions(cfg, args)
     if args.out:
@@ -232,6 +237,43 @@ def _export_sessions(cfg, args) -> int:
     path = out / name if out.is_dir() else out
     path.write_bytes(data)
     print(f"wrote {path} ({len(data):,} bytes)")
+    return 0
+
+
+def _export_lessons(cfg, args) -> int:
+    """`interlatch export --lessons agents|skill`: a project's trusted lessons as AGENTS.md or an Agent Skill."""
+    import os
+    from pathlib import Path
+
+    from ...exports.lessons import LessonExportError, export_lessons, push_context_hub, resolve_project
+
+    conn = open_archive(cfg)
+    project = resolve_project(conn, args.project, os.getcwd())
+    if not project:
+        where = f"matches {args.project!r}" if args.project else f"holds {os.getcwd()}"
+        print(f"no recorded project {where}; name one with --project (a path, a project name, or global)",
+              file=sys.stderr)
+        return 2
+    out = Path(args.out or ".").expanduser()
+    try:
+        res = export_lessons(conn, cfg, project, args.lessons, out, limit=args.limit, dry_run=args.dry_run)
+    except LessonExportError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    if args.dry_run:
+        print(res["text"], end="")
+        verdict = (f"{res['path']} exists and Interlatch didn't write it, so a real export there would be refused"
+                   if res["blocked"] else f"would write {res['lessons']} lessons of {res['name']} to {res['path']}")
+        print(f"\n(dry run: {verdict})", file=sys.stderr)
+        return 0
+    state = "wrote" if res["written"] else "unchanged:"
+    print(f"{state} {res['path']} ({res['lessons']} lessons of {res['name']})")
+    if args.push == "context-hub":
+        try:
+            print(push_context_hub(res["path"], args.lessons, res["name"]))
+        except LessonExportError as exc:
+            print(exc, file=sys.stderr)
+            return 1
     return 0
 
 
@@ -302,6 +344,17 @@ def add_export(sub) -> None:
                    help="with sessions: md (overview + conversation), json (every event) or raw (the original transcript)")
     s.add_argument("--out", help="the vault folder; with sessions, a file or folder to write the export to")
     s.add_argument("--full", action="store_true", help="rewrite every note")
+    s.add_argument("--lessons", choices=["agents", "skill"],
+                   help="instead: a project's trusted lessons as AGENTS.md (one line each) or an Agent Skill "
+                        "(<out>/<project>-lessons/SKILL.md); --out is the folder (default: here)")
+    s.add_argument("-p", "--project", help="with --lessons: a project path or name, or global (default: the project "
+                                           "this folder belongs to)")
+    s.add_argument("-n", "--limit", type=int, help="with --lessons: at most this many lessons (default 40 for "
+                                                   "agents, 300 for skill)")
+    s.add_argument("--dry-run", action="store_true", help="with --lessons: print the file instead of writing it")
+    s.add_argument("--push", choices=["context-hub"],
+                   help="with --lessons: also push the file to LangSmith's Context Hub (needs the langsmith CLI, "
+                        "logged in); each push is a new commit")
     s.set_defaults(fn=cmd_export)
 
 
