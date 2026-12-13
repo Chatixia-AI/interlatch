@@ -49,6 +49,12 @@ sessions' details, summaries and analyses, lessons, knowledge bases and usage, w
 `"everything"`, prompts and transcripts go too, with secrets redacted. Sessions in excluded projects never go. Over
 the internet the connection uses TLS (SSL mode `require`) unless you turn it off.
 
+**With traces** ([Traces in Langfuse or LangSmith](traces.md)), which are off unless you set them up, each session
+goes as a trace to the Langfuse, LangSmith or OpenTelemetry address you chose, after every background run. With
+`include = "knowledge"` (the default) that is titles, timing, models, tokens, cost, tool names and failures, and the
+analysis' goal and summary, with no prompts, replies or tool input and output. With `"everything"`, those go too,
+redacted. The model's thinking never goes, nor do sessions in excluded projects.
+
 | Stored locally | Where |
 | --- | --- |
 | Database: sessions, events, knowledge, glossary, reviews | `~/.interlatch/chronicle.db` (SQLite) |

@@ -177,6 +177,21 @@ include = "knowledge"
 # The Postgres schema it writes to. One computer per schema.
 schema = "chronicle"
 
+[traces]
+# Send each session as a trace to an observability tool, after every background run: "langfuse", "langsmith", or
+# "otlp" (any OpenTelemetry collector). One trace per session, a span per turn (tokens, model, cost) and per tool call.
+# The keys are read from traces.env in Interlatch's folder: LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_BASE_URL;
+# LANGSMITH_API_KEY, LANGSMITH_ENDPOINT, LANGSMITH_PROJECT; OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_EXPORTER_OTLP_HEADERS.
+# `interlatch traces` shows what goes and tests the connection.
+to = ""
+# What a trace holds. "knowledge": titles, timing, models, tokens, cost, tool names and errors, and the analysis'
+# goal and summary; no prompts, replies or tool input and output. "everything": those too, with secrets redacted.
+# Sessions in excluded projects never go.
+include = "knowledge"
+# Only sessions started in the last this many days are sent (0: every session). A session goes once it has been idle
+# for 30 minutes, and again when it changes (its analysis lands): the same ids, so the tool updates it.
+days = 30
+
 [storage]
 # Keep the transcripts of older sessions in another folder: a second disk, or a folder a cloud service syncs. A
 # session moves once it is older than older_after_days and the agent's own transcript is gone; it still opens from
@@ -234,6 +249,7 @@ SHARE_MODES = ("everything", "knowledge")  # [hub] share, and [hub] accept on th
 STORES = ("", "postgres")  # [hub] store
 MIRRORS = ("", "postgres")  # [mirror] to
 MIRROR_INCLUDES = ("knowledge", "everything")  # [mirror] include
+TRACES = ("", "langfuse", "langsmith", "otlp")  # [traces] to
 
 
 ENV_PREFIXES = ("INTERLATCH_", "CHRONICLE_")  # Interlatch was called Chronicle: its variables still count
@@ -347,6 +363,9 @@ class Config:
     mirror_to: str = ""
     mirror_include: str = "knowledge"
     mirror_schema: str = "chronicle"
+    traces_to: str = ""  # [traces] to: where sessions go as traces (sharing/traces.py)
+    traces_include: str = "knowledge"
+    traces_days: int = 30
     storage_older_dir: Path | None = None  # [storage] older_dir: where older sessions' transcripts go (ingestion/space.py)
     storage_older_days: int = 90
     storage_warn_gb: float = 0.0
@@ -573,7 +592,7 @@ def _as_profile(own: Config, personal: Path) -> Config:
         server_port=own.server_port, hub_url=own.hub_url, hub_folders=own.hub_folders, hub_share="knowledge",
         hub_all_folders=own.hub_all_folders, hub_left=own.hub_left, hub_path_map={}, hub_accept="knowledge",
         hub_store="", hub_shared_token=False, hub_address="", hub_name="", hub_dedicated=False, mirror_to="",
-        game_enabled=False)
+        traces_to="", game_enabled=False)
 
 
 def load_config(home: Path | None = None, *, create: bool = True) -> Config:
@@ -611,6 +630,9 @@ def _load_config(home: Path, *, create: bool = True) -> Config:
     mirror_to = str(mirror.get("to") or "").strip().lower()
     mirror_include = str(mirror.get("include") or "knowledge").strip().lower()
     mirror_schema = str(mirror.get("schema") or "chronicle").strip()
+    traces = _section(data, "traces")
+    traces_to = str(traces.get("to") or "").strip().lower()
+    traces_include = str(traces.get("include") or "knowledge").strip().lower()
     storage = _section(data, "storage")
     older_dir = str(storage.get("older_dir") or "").strip()
 
@@ -658,6 +680,9 @@ def _load_config(home: Path, *, create: bool = True) -> Config:
         mirror_to=mirror_to if mirror_to in MIRRORS else "",
         mirror_include="everything" if mirror_include == "everything" else "knowledge",  # a typo never sends transcripts
         mirror_schema=mirror_schema if mirror_schema.isidentifier() and mirror_schema.isascii() else "chronicle",
+        traces_to=traces_to if traces_to in TRACES else "",
+        traces_include="everything" if traces_include == "everything" else "knowledge",  # a typo never sends prompts
+        traces_days=max(0, _number(traces.get("days"), 30, int)),
         storage_older_dir=Path(older_dir).expanduser() if older_dir else None,
         storage_older_days=max(1, _number(storage.get("older_after_days"), 90, int)),
         storage_warn_gb=max(0.0, _number(storage.get("warn_gb"), 0.0, float)),
@@ -683,6 +708,12 @@ def _load_config(home: Path, *, create: bool = True) -> Config:
 
         logging.getLogger("interlatch").warning("[hub] store %r is not one of: \"postgres\", or empty; keeping the "
                                                "team's record in the hub's SQLite only", store)
+    for name, value, allowed in (("to", traces_to, TRACES), ("include", traces_include, MIRROR_INCLUDES)):
+        if value not in allowed:
+            import logging
+
+            logging.getLogger("interlatch").warning("[traces] %s %r is not one of: %s; using %r", name, value,
+                                                   ", ".join(f'"{x}"' for x in allowed), getattr(cfg, f"traces_{name}"))
     for name, value, allowed in (("to", mirror_to, MIRRORS), ("include", mirror_include, MIRROR_INCLUDES)):
         if value not in allowed:
             import logging

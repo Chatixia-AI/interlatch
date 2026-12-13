@@ -138,6 +138,16 @@ A copy of your archive in a Postgres database you choose ([A copy in Postgres](p
 | `include` | `"knowledge"` | `"knowledge"`: sessions' details, summaries and analyses, lessons, knowledge bases, reviews, glossary, artifacts and token usage, no prompts or transcripts. `"everything"`: prompts and transcripts too, with secrets redacted. Any other value counts as `"knowledge"` ([What it holds](postgres.md#what-it-holds)) |
 | `schema` | `"chronicle"` | the Postgres schema it writes. One computer per schema ([One computer per schema](postgres.md#one-computer-per-schema)) |
 
+## `[traces]`
+
+Each session as a trace in Langfuse, LangSmith or an OpenTelemetry collector ([Traces in Langfuse or LangSmith](traces.md)).
+
+| Key | Default | |
+| --- | --- | --- |
+| `to` | `""` | `"langfuse"`, `"langsmith"` or `"otlp"` sends the sessions due after every background run. The keys are read from `traces.env` in Interlatch's folder ([Setting it up](traces.md#setting-it-up)) |
+| `include` | `"knowledge"` | `"knowledge"`: titles, timing, models, tokens, cost, tool names and failures, the analysis' goal and summary; no prompts, replies or tool input and output. `"everything"`: those too, redacted. Any other value counts as `"knowledge"` ([What a trace holds](traces.md#what-a-trace-holds)) |
+| `days` | `30` | only sessions started in the last this many days go; `0`: every session |
+
 ## `[hub]`
 
 One archive for several computers ([Phone and other computers](devices.md#your-other-computers)).
