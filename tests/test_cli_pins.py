@@ -51,6 +51,7 @@ EXPECTED_COMMANDS = {
     "plugin": [],
     "leaderboard": [],
     "mirror": [],
+    "traces": [],
     "storage": [],
     "tailnet": [],
     "hub": [],

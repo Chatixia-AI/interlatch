@@ -37,6 +37,7 @@
 | `interlatch status` | 状態確認：フック、エージェント、MCP、キュー、失敗 |
 | `interlatch feedback [bug\|idea] [--title T] [--print]` | 不具合を報告（GitHub の新しい Issue、既定）、またはアイデアを提案（Ideas の新しいディスカッション）。このインストールの情報（バージョン、システム、インストール方法、分析、ハブでの役割、記録しているエージェント。パス、アドレス、セッションの中身は含みません）を表示してから、それを記入済みのページを開きます。そこで投稿するまで何も送られません。`--print`：ページのアドレスを表示するだけ。別名 `bug`。ダッシュボードでは **設定 › フィードバック** |
 | `interlatch tailnet on\|off\|status [--anyone]` | Tailscale Serve でダッシュボードをスマートフォンやほかのデバイスから開けるようにする。通すのはあなたの Tailscale ログインだけ（`--anyone` で tailnet の全員）（[スマートフォンとほかのコンピューター](devices.md#スマートフォン)） |
+| `interlatch traces [status]` / `traces test` / `traces sync [--session ID…] [--dry-run]` | セッションを Langfuse、LangSmith、OpenTelemetry コレクターへトレースとして送る：送り先と送る予定の数を表示、テスト用トレースを送る、または今すぐ送る（[Langfuse や LangSmith へのトレース](traces.md)） |
 | `interlatch mirror [status]` / `mirror sync [--full]` | このアーカイブの Postgres へのコピー：書き込み先、テーブルごとの中身、最後の書き込みを表示。または今すぐ書き込む（`--full`：すべての行を書き直す）（[Postgres へのコピー](postgres.md)） |
 | `interlatch storage [status]` / `storage move [--dry-run]` / `storage back` | Interlatch のフォルダーの内訳を表示。古いセッションのトランスクリプトを `[storage] older_dir` のフォルダーへ今すぐ移動（`--dry-run`：何が移動するかを表示するだけ）。またはすべて戻す（[`[storage]`](configuration.md#storage)） |
 | `interlatch hub enable [--rotate]` | このコンピューターをほかのコンピューターのハブにする。ほかのコンピューターで実行する `interlatch hub join` のコマンドを表示 |
