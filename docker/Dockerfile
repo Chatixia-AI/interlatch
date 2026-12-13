@@ -2,7 +2,7 @@
 # publishes it as ghcr.io/chatixia-ai/interlatch-hub. Built without it, it installs the latest release from PyPI; a
 # wheel in docker/wheels/ is installed instead, to try a change before it is released:
 #   uv build --wheel -o docker/wheels && docker build -t interlatch-hub docker
-FROM python:3.15.2-slim@sha256:65a65fc7b30b06cb6df4930fd4650697cb23f4c2698ab81fc87e4b031bc36928
+FROM python:3.15.2-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e
 
 ARG INTERLATCH_VERSION=
 LABEL org.opencontainers.image.title="Interlatch hub" \
