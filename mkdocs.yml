@@ -7,7 +7,7 @@ site_url: https://interlatch.com/docs/
 repo_url: https://github.com/Chatixia-AI/interlatch
 repo_name: interlatch
 edit_uri: edit/main/docs/
-copyright: Part of <a href="https://chatixia.net">Chatixia</a> · MIT license
+copyright: Part of <a href="https://chatixia.ai">Chatixia</a> · MIT license
 
 docs_dir: docs
 exclude_docs: |
