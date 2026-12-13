@@ -13,7 +13,7 @@ from .commands.operations import add_container, add_feedback, add_leaderboard, a
 from .commands.hubs import add_group, add_hubs, add_profile
 from .commands.recording import (add_connect, add_disconnect, add_hook, add_import, add_ingest_session, add_screen,
                                  add_sources, add_sync, add_work)
-from .commands.setup import add_app, add_config, add_install, add_mcp, add_migrate, add_ui, add_uninstall
+from .commands.setup import add_app, add_config, add_install, add_mcp, add_migrate, add_plugin, add_ui, add_uninstall
 from .commands.sharing import add_hub, add_push
 
 
@@ -29,7 +29,7 @@ def prog_name() -> str:
 COMMANDS = (add_install, add_uninstall, add_status, add_feedback, add_sync, add_work, add_analyze, add_synthesize,
             add_sessions, add_show, add_search, add_knowledge, add_projects, add_stats, add_ui, add_app, add_export, add_glossary,
             add_systems, add_review, add_suggest, add_friction, add_forget, add_sources, add_connect, add_disconnect,
-            add_import, add_screen, add_context, add_config, add_migrate, add_mcp, add_leaderboard, add_mirror,
+            add_import, add_screen, add_context, add_config, add_migrate, add_mcp, add_plugin, add_leaderboard, add_mirror,
             add_storage, add_tailnet, add_hub, add_push, add_hubs, add_group, add_profile, add_container, add_hook, add_ingest_session)
 
 

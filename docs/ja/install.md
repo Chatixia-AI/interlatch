@@ -119,6 +119,65 @@ Claude Code と Mac 本体には、次の 4 つを設定します（それぞれ
 `uv tool install --force --python 3.13 'interlatch[app]'`（ほかのエクストラを使っている場合は、それも角かっこ内に並べます）。今後アプリだけを使う場合は、先に `interlatch uninstall` を実行してから
 アプリで Claude Code を接続してください。launchd エージェントとアプリが並行して動くのを避けるためです（害はありませんが無駄です）。
 
+## Claude Code プラグイン
+
+Claude Code を使っているなら、上のコマンドの代わりに Interlatch をプラグインとして入れることもできます（macOS と Linux。
+[uv](https://docs.astral.sh/uv/) が必要です）。Claude Code で：
+
+```text
+/plugin marketplace add Chatixia-AI/interlatch
+/plugin install interlatch@interlatch
+```
+
+ターミナルからなら `claude plugin marketplace add Chatixia-AI/interlatch` のあと
+`claude plugin install interlatch@interlatch` です。
+
+プラグインがすること：
+
+- **コマンドを入れる。** 入れたあとの最初のセッションで `uv tool install interlatch` をバックグラウンドで実行します
+  （ログは `~/.interlatch/logs/plugin-install.log`）。終わるまでは `uvx` を通して Interlatch を動かします。
+  uv がない場合は、入れ方を Claude が案内します。
+- **これまでの Claude Code のセッションを取り込む。** 最初のセッションで行うので、Claude はすぐに検索できます。
+- **セッションが終わるたびに記録し**（上の `SessionEnd` フックと同じ）、**Claude に MCP ツールを渡す**
+  （`resume`、`search_sessions`、`get_transcript`、`search_knowledge` など）。
+
+あなたの選択が必要なので、プラグインがしないこと：
+
+- **教訓。** 修正・落とし穴・判断の抽出にはモデルを使い、費用かプランの利用枠がかかります。`interlatch install` を実行して
+  分析に使うものを選ぶまで、何も分析しません。
+- **ダッシュボードと 15 分ごとのバックグラウンド同期**、ほかのエージェント（Codex、Copilot、Bob、Antigravity、OpenCode）、
+  知識の注入：これらも `interlatch install` で設定します。Claude に「Interlatch をセットアップして」と頼むと、
+  プラグインのセットアップスキルが手順を案内します。
+
+**プラグインと `interlatch install` の両方が Claude Code のフックを動かすことはありません。** プラグインが有効なら、
+`interlatch install` と `interlatch connect claude` はフックと MCP サーバーをプラグインに任せます。先に別の方法で
+入れていた場合は、プラグインの最初のセッションで `interlatch install` が書いたフックと MCP の登録を削除し
+（`settings.json` はバックアップします）、それまではプラグイン側のフックは何もしません。
+どちらで設定されているかは `interlatch plugin` で確認でき、`interlatch plugin adopt` ですぐに切り替えられます。
+
+プラグインをやめるには、アンインストールして（`/plugin uninstall interlatch@interlatch`）、`interlatch install` を実行すると
+フックと MCP サーバーが戻ります。アーカイブはそのまま残ります。Windows では上のコマンドを使ってください。
+
+## Codex プラグイン
+
+Codex 用のプラグインもあります（macOS と Linux。uv が必要です）：
+
+```bash
+codex plugin marketplace add Chatixia-AI/interlatch
+codex plugin add interlatch@interlatch
+```
+
+Codex に Interlatch の MCP ツールを渡し、Codex がそれを起動するたびに、Codex を記録対象にして前回からのセッションを
+バックグラウンドで取り込みます。`interlatch` コマンドは Claude Code プラグインと同じ方法で入れます。フックはありません。
+Codex はライフサイクルフックを持つプラグインをプラグインディレクトリに載せず、フックごとに信頼の確認を求めるためです。
+そのため、セッションは次のセッションの開始時に取り込まれます。`interlatch install` を実行すれば 15 分ごとにも取り込みます
+（Claude Code と同じく、Codex の MCP サーバーはプラグインに任せ、以前に登録したものは削除します）。
+
+Codex はプラグインの MCP サーバーをプロジェクトではなくプラグイン自身のフォルダーで起動するため、サーバーは
+プロジェクトを受け取るツールにはプロジェクトを渡すよう Codex に伝えます。複数のハブを使うコンピューター
+（[名前付きプロファイル](profiles.md)）では、フォルダーがどのハブのものか分からないので何も表示しません。
+その場合は `interlatch connect codex` を使ってください。
+
 ## Windows
 
 Windows 10 と 11 では、Interlatch はコマンドライン版を使います。デスクトップアプリはありません。PowerShell で：

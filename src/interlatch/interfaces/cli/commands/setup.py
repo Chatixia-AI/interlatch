@@ -331,15 +331,22 @@ def cmd_install(args) -> int:
 
     actions = []
     if "claude" in picked:
+        from ....runtime.plugin import adopt, claude_plugin_enabled
+
+        plugin = claude_plugin_enabled(cfg)  # the plugin brings the hooks and MCP server: writing ours too doubles them
         if not args.dry_run and not cfg.claude_dirs:
             set_config_value(cfg, "sources", "claude_dirs", '["~/.claude"]')
-        if not args.no_hooks:
+        if plugin:
+            actions.append("Claude Code: the hooks and MCP server come from the Interlatch plugin")
+            if not args.dry_run:
+                actions += adopt(cfg)
+        elif not args.no_hooks:
             actions += install_hooks(cfg, exe, inject=args.inject_context or cfg.inject_session_start, dry_run=args.dry_run)
         if args.inject_context and not args.dry_run:
             set_config_value(cfg, "inject", "session_start", "true")
         if args.statusline or statusline_installed(cfg):  # opt-in; once on, re-installs keep its path current
             actions += install_statusline(cfg, exe, dry_run=args.dry_run)
-        if not args.no_mcp:
+        if not args.no_mcp and not plugin:
             actions += install_mcp(cfg, exe, dry_run=args.dry_run)
     elif cfg.claude_dirs and not args.dry_run:
         actions += disconnect(cfg, "claude")  # declined (or not installed): don't scan ~/.claude either
@@ -815,9 +822,12 @@ def cmd_mcp(args) -> int:
 
         print(json.dumps({"mcpServers": {MCP_NAME: mcp_server_entry(executable())}}, indent=2))
         return 0
+    from ....runtime.plugin import on_mcp_start
     from ...mcp import serve
 
-    return serve(load_cfg())
+    cfg = load_cfg()
+    on_mcp_start(cfg)
+    return serve(cfg)
 
 
 def cmd_config(args) -> int:
@@ -1006,3 +1016,39 @@ def add_mcp(sub) -> None:
     s = sub.add_parser("mcp", help="run the MCP server (stdio); registered by `install` and `connect`")
     s.add_argument("--print-config", action="store_true", help="print a JSON entry to add Interlatch to any MCP client by hand")
     s.set_defaults(fn=cmd_mcp)
+
+
+def cmd_plugin(args) -> int:
+    """`interlatch plugin`: whether the Claude Code plugin is enabled, and (adopt) remove what install wrote that the
+    plugin now brings itself."""
+    from ....runtime.connectors import codex_mcp_registered
+    from ....runtime.plugin import adopt, claude_plugin_enabled, codex_plugin_enabled, legacy_setup
+
+    cfg = load_cfg()
+    claude, codex = claude_plugin_enabled(cfg), codex_plugin_enabled()
+    if args.action == "adopt":
+        if not (claude or codex):
+            if not args.quiet:
+                print("No Interlatch plugin is enabled in Claude Code or Codex: nothing to hand over", file=sys.stderr)
+            return 1
+        for line in adopt(cfg):
+            if not args.quiet:
+                print(f"• {line}")
+        return 0
+    found = legacy_setup(cfg)
+    codex_mcp = codex_mcp_registered()
+    print(f"Claude Code plugin: {'enabled' if claude else 'not enabled'}; hooks written by install: "
+          f"{'yes' if found['hooks'] else 'no'}; MCP server registered by install: {'yes' if found['mcp'] else 'no'}")
+    print(f"Codex plugin: {'enabled' if codex else 'not enabled'}; MCP server registered by install: "
+          f"{'yes' if codex_mcp else 'no'}")
+    if (claude and (found["hooks"] or found["mcp"])) or (codex and codex_mcp):
+        print("Both ways are set up: run `interlatch plugin adopt` (or start a session) to keep only the plugin's")
+    return 0
+
+
+def add_plugin(sub) -> None:
+    s = sub.add_parser("plugin", help="the Claude Code and Codex plugins: whether they are enabled, and hand them what install wrote")
+    s.add_argument("action", nargs="?", choices=["status", "adopt"], default="status",
+                   help="adopt: remove the hooks and MCP entries install wrote that an enabled plugin brings itself")
+    s.add_argument("--quiet", action="store_true")
+    s.set_defaults(fn=cmd_plugin)

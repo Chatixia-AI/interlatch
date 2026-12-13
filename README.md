@@ -92,7 +92,12 @@ or [Codex](https://github.com/openai/codex), IBM Bob with a Bob API key, or a mo
    ```
 
    `interlatch install` finds the coding agents on your computer, asks which to record, imports their past sessions
-   and asks whether to run Interlatch from login. On a Mac with Apple silicon (macOS 13 or later) you can use the app
+   and asks whether to run Interlatch from login. Using Claude Code or Codex? You can install it as a plugin instead (macOS and Linux, needs
+   [uv](https://docs.astral.sh/uv/)): `/plugin install interlatch --marketplace Chatixia-AI/interlatch` in Claude
+   Code, or `codex plugin marketplace add Chatixia-AI/interlatch` and `codex plugin add interlatch@interlatch`. It
+   records sessions and gives your agent the recall tools right away; run `interlatch install` later for lessons and
+   the dashboard ([The Claude Code plugin](docs/install.md#the-claude-code-plugin),
+   [The Codex plugin](docs/install.md#the-codex-plugin)). On a Mac with Apple silicon (macOS 13 or later) you can use the app
    instead: download it from the [latest release](https://github.com/Chatixia-AI/interlatch/releases/latest) and
    choose **Connect**. Windows and Linux have a few extra steps: [Windows](docs/install.md#windows),
    [Linux](docs/install.md#linux).

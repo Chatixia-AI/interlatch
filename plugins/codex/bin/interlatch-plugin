@@ -1,0 +1,43 @@
+#!/bin/sh
+# Launcher for Interlatch's Claude Code and Codex plugins: runs the `interlatch` command for a plugin's hooks and MCP
+# server. The same file is in plugins/claude-code/bin and plugins/codex/bin (tests/test_plugins.py checks).
+#
+# It runs the installed command (`uv tool install interlatch` puts it in ~/.local/bin). When there is none yet and uv
+# is there, a SessionStart hook or an MCP server start installs it in the background with `uv tool install
+# interlatch`, and until that is done each call runs through `uv tool run --from interlatch`. Without uv, a
+# SessionStart hook says how to install. INTERLATCH_PLUGIN tells Interlatch which plugin ran it (claude-code unless
+# the plugin's config sets it; src/interlatch/runtime/plugin.py).
+
+INTERLATCH_PLUGIN=${INTERLATCH_PLUGIN:-claude-code}
+export INTERLATCH_PLUGIN
+
+find_cmd() {
+    for c in "$@"; do
+        if command -v "$c" >/dev/null 2>&1; then command -v "$c"; return 0; fi
+        if [ -x "$c" ]; then echo "$c"; return 0; fi
+    done
+    return 1
+}
+
+exe=$(find_cmd interlatch "$HOME/.local/bin/interlatch")
+if [ -n "$exe" ]; then
+    exec "$exe" "$@"
+fi
+
+uv=$(find_cmd uv "$HOME/.local/bin/uv" "$HOME/.cargo/bin/uv")
+if [ -z "$uv" ]; then
+    if [ "$1" = "hook" ] && [ "$2" = "session-start" ]; then
+        echo "The Interlatch plugin needs the interlatch command, and uv to install it. Tell the user: install uv" \
+             "(https://docs.astral.sh/uv/getting-started/installation/), then run: uv tool install interlatch"
+    fi
+    if [ "$1" = "hook" ]; then cat >/dev/null; exit 0; fi  # a hook must never fail the session
+    echo "interlatch is not installed and uv was not found: install uv, then run: uv tool install interlatch" >&2
+    exit 1
+fi
+
+if { [ "$1" = "hook" ] && [ "$2" = "session-start" ]; } || [ "$1" = "mcp" ]; then
+    log="${INTERLATCH_HOME:-$HOME/.interlatch}/logs"
+    mkdir -p "$log" 2>/dev/null
+    nohup "$uv" tool install interlatch >>"$log/plugin-install.log" 2>&1 </dev/null &
+fi
+exec "$uv" tool run --from interlatch interlatch "$@"
