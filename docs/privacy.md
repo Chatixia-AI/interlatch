@@ -184,4 +184,4 @@ delete them there.
 [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/policies), including
 the [Limited Use requirements](https://developer.chrome.com/docs/webstore/program-policies/limited-use).
 
-**Contact:** [chatixia.dev@gmail.com](mailto:chatixia.dev@gmail.com).
+**Contact:** [privacy@chatixia.ai](mailto:privacy@chatixia.ai).
