@@ -19,7 +19,7 @@ from ..sharing.pull import team_from
 from ..knowledge.freshness import stale_note
 from ..knowledge.ladder import stage_label
 from ..core.redact import redact
-from ..application.search import added_names, query_groups, search_knowledge, search_sessions
+from ..application.search import added_names, make_snippet, query_groups, search_knowledge, search_messages, summary_matches
 from ..knowledge.synthesize import GLOBAL, kb_for_path
 from ..core.util import human_duration, local_str, one_line, to_iso, truncate, utcnow
 from ..application.records import resolve_session_id, session_record
@@ -107,17 +107,22 @@ TOOLS = [
         "annotations": {"title": "Search sessions", **_READ_ONLY},
         "description": "Full-text search across past session transcripts (prompts, the agent's replies, tool calls) "
                        "and session summaries, imported claude.ai and ChatGPT chats included. Use it when "
-                       "search_knowledge finds nothing, or to see what was actually said. Returns Markdown, one line "
-                       "per matching session (title, id, agent, project, date, outcome, hits) with snippets; pass the "
-                       "id to get_session or get_transcript. Words that name a glossary term also find its other names.",
+                       "search_knowledge finds nothing, or to see what was actually said. Plain words or a whole "
+                       "question both work: messages with every word come first, then messages with any of them, "
+                       "each ranked by relevance (BM25). Returns Markdown, one entry per matching message (session "
+                       "title, id, agent, project, date, outcome), showing the user's prompt before it, the match and "
+                       "the agent's reply after it, each with its position: get_transcript(session_id, offset=N) "
+                       "opens the conversation there. Sessions whose title or summary match follow. Words that name a "
+                       "glossary term also find its other names.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Words to look for in prompts, replies, tool calls and "
-                                                           "summaries (substring match)."},
+                "query": {"type": "string", "description": "Words or a question to look for in prompts, replies, tool "
+                                                           "calls and summaries (substring match; words of 3+ "
+                                                           "characters work best)."},
                 "project": _PROJECT_PROP,
                 "agent": _AGENT_PROP,
-                "limit": _count("Most sessions to return", 10, 50),
+                "limit": _count("Most messages to return", 8, 50),
             },
             "required": ["query"],
         },
@@ -357,24 +362,49 @@ class Tools:
                        + "".join(f"{line}\n" for line in case_lines(k)))
         return "\n".join(out)
 
-    def search_sessions(self, query: str, project: str | None = None, agent: str | None = None, limit: int = 10) -> str:
+    def search_sessions(self, query: str, project: str | None = None, agent: str | None = None, limit: int = 8) -> str:
         path = self._resolve_project(project)
         groups = query_groups(self.conn, query, glossary=True)
-        rows = search_sessions(self.conn, query, project=path, limit=limit * 5 if agent else limit, glossary=True)
-        ids = [s["session_id"] for s in rows]
-        agents = dict(self.conn.execute(f"SELECT id, agent FROM sessions WHERE id IN ({','.join('?' * len(ids))})", ids)) if ids else {}
-        if agent:
-            rows = [s for s in rows if (agents.get(s["session_id"]) or "claude") == agent][:limit]
-        if not rows:
+        hits = search_messages(self.conn, query, project=path, agent=agent, limit=limit, glossary=True)
+        seen = {h["session_id"] for h in hits}
+        named = [r for r in summary_matches(self.conn, groups, project=path, agent=agent, limit=3 + len(seen))
+                 if r["id"] not in seen][:3] if any(g["names"] for g in groups) else []
+        if not hits and not named:
             return self._not_found(f"No {short_name(agent) + ' ' if agent else ''}sessions matched {query!r}{self._also(groups)}.",
                                    groups, path, lessons=False, agent=agent)
-        out = [f"{len(rows)} session(s) matching {query!r}{self._also(groups)}:\n"]
-        for s in rows:
-            out.append(f"- **{s['title']}** — `{s['session_id'][:8]}` · {short_name(agents.get(s['session_id']))} · {s.get('project_name')} · "
-                       f"{local_str(s.get('started_at'), '%Y-%m-%d')} · {s.get('outcome') or 'not analyzed'} · {s['hits']} hit(s)")
-            for sn in s["snippets"]:
-                out.append(f"  - ({sn['kind']}) {sn['text']}")
-        out.append("\nUse get_session or get_transcript with the session id for details.")
+        some = sum(h["match"] == "any" for h in hits)
+        out = [f"{len(hits)} message(s) matching {query!r}{self._also(groups)}:",
+               ("Best first." if not some else "No message has every word; these have some of them, best first."
+                if some == len(hits) else f"Best first: {len(hits) - some} with every word, then {some} with some of them.")
+               + "\n"]
+        label = {"prompt": "USER", "command": "COMMAND", "interrupt": "INTERRUPT", "compact": "COMPACTION",
+                 "tool_use": "TOOL", "tool_result": "RESULT", "bash_input": "SHELL"}
+
+        def at(offset: int | None, tools: bool = False) -> str:
+            return "" if offset is None else f" @{offset}{' (include_tools)' if tools else ''}"
+
+        for i, h in enumerate(hits, 1):
+            who = speaker(h["agent"])
+            out.append(f"{i}. **{h['title']}** — `{h['session_id'][:8]}` · {short_name(h['agent'])} · {h.get('project_name')} · "
+                       f"{local_str(h.get('started_at'), '%Y-%m-%d')} · {h.get('outcome') or 'not analyzed'}"
+                       + (" · in a subagent" if h["agent_id"] else ""))
+            p, r = h["prompt"], h["reply"]
+            if p:
+                out.append(f"   USER{at(p['offset'])}: {'(shown above)' if p['repeat'] else p['text']}")
+            kind = who if h["kind"] == "text" else label.get(h["kind"], h["kind"].upper())
+            out.append(f"   ▶ {kind}{at(h['offset'], h['include_tools'])}: {h['text']}")
+            if r:
+                out.append(f"   {who}{at(r['offset'])}: {'(shown above)' if r['repeat'] else r['text']}")
+        if named:
+            terms = [n for g in groups for n in g["names"]]
+            out.append("\nSessions whose title or summary match:" if hits else "Sessions whose title or summary match:")
+            for r in named:
+                out.append(f"- **{r['title']}** — `{r['id'][:8]}` · {short_name(r['agent'])} · {r.get('project_name')} · "
+                           f"{local_str(r.get('started_at'), '%Y-%m-%d')} · {r.get('outcome') or 'not analyzed'}")
+                if r["summary"]:
+                    out.append(f"  - (summary) {make_snippet(r['summary'], terms)}")
+        out.append("\n@N is the message's position: get_transcript(session_id, offset=N) opens there (add include_tools=true "
+                   "where marked). get_session gives a session's overview.")
         return "\n".join(out)
 
     def get_session(self, session_id: str) -> str:

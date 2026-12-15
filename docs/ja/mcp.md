@@ -16,7 +16,7 @@ Interlatch には [Model Context Protocol](https://modelcontextprotocol.io) の�
 | --- | --- | --- |
 | `resume` | 作業を始めるエージェントのための、プロジェクトの現状：直前のセッションの目的と結果、残した未解決の事項、あなたの判断を待っているもの、そして尋ねたエージェントの前回のセッション以降にほかのセッションがしたことと信頼されるようになった教訓。`max_chars` に収まるよう項目を丸ごと省き、省いた数を示します。 | `project`, `agent`, `max_chars` |
 | `search_knowledge` | 語句に一致するナレッジ（修正、落とし穴、決定、事実、コマンド、好み）を信頼度の高い順に返し、各項目に[段階](analysis.md#ナレッジの信頼度)（`established ×3`）を付けます。[事件簿](analysis.md#事件簿)に載った項目には、問題が最初にどう見えたかと外れた手がかりも付きます。まず最初に使うツールです。 | `query`, `project`, `kind`, `limit` |
-| `search_sessions` | トランスクリプトか要約が一致するセッションと、その抜粋 | `query`, `project`, `agent`, `limit` |
+| `search_sessions` | 語句や質問にもっともよく一致するトランスクリプトのメッセージを、関連度の高い順に（既定で 8 件）。それぞれにセッション、直前のユーザーのプロンプト、直後のエージェントの返答、位置（`get_transcript(offset=…)` でそこを開ける）を付けます。すべての語を含むメッセージが先、次にいずれかの語を含むメッセージが関連度（BM25）順に続きます。タイトルか要約が一致するセッションはその後に並びます。 | `query`, `project`, `agent`, `limit` |
 | `get_session` | 1 つのセッション：要約、結果、ナレッジ、変更したファイル、プロンプト | `session_id`（または一意な先頭部分） |
 | `get_transcript` | セッションの会話の一部。ツール呼び出しも含められます | `session_id`, `offset`, `limit`, `include_tools` |
 | `project_knowledge` | プロジェクトのナレッジベース：構成、実行・テスト・デプロイの方法、落とし穴、決定、未解決の事項。`project="global"` で全プロジェクト共通のプレイブック。 | `project` |

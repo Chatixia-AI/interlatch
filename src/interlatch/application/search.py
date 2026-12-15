@@ -79,10 +79,12 @@ def _like_clause(column: str, terms: list[str]) -> tuple[str, list]:
     return " AND ".join(f"{column} LIKE ?" for _ in terms), [f"%{t}%" for t in terms]
 
 
-def _matching_events(groups: list[dict], columns: str, ranked: bool) -> tuple[str, list, list]:
-    """SELECT over the events matching `groups` (FTS5 trigram, LIKE for short terms): sql, params, extra where clauses."""
-    fts = fts_query(groups)
-    short = short_terms(groups)
+def _matching_events(groups: list[dict], columns: str, ranked: bool, any_word: bool = False) -> tuple[str, list, list]:
+    """SELECT over the events matching `groups` (FTS5 trigram, LIKE for short terms): sql, params, extra where clauses.
+    `any_word`: any one word will do (storage.fts.fts_query); the words too short for the index are then left out,
+    unless nothing else is left to look for."""
+    fts = fts_query(groups, any_word=any_word)
+    short = [] if fts and any_word else short_terms(groups)
     where, params = [], []
     if fts:
         sql = (f"SELECT {columns}{', bm25(events_fts) AS rank' if ranked else ''} "
@@ -99,12 +101,16 @@ def _matching_events(groups: list[dict], columns: str, ranked: bool) -> tuple[st
 
 def search_events(conn: sqlite3.Connection, query: str, *, project: str | None = None, session_id: str | None = None,
                   kinds: list[str] | None = None, limit: int = 50, glossary: bool = False,
-                  groups: list[dict] | None = None) -> list[dict]:
+                  groups: list[dict] | None = None, any_word: bool = False, agent: str | None = None,
+                  width: int = 180, full_text: bool = False) -> list[dict]:
+    """Matching events, best bm25 first. `any_word`: see _matching_events. `agent`: only that agent's sessions.
+    `width`: snippet length. `full_text`: keep each event's whole text too, as `text`."""
     groups = groups if groups is not None else query_groups(conn, query, glossary=glossary)
     terms = [n for g in groups for n in g["names"]]
     if not terms:
         return []
-    sql, params, where = _matching_events(groups, "e.id, e.session_id, e.agent_id, e.seq, e.ts, e.kind, e.tool_name, e.text", True)
+    sql, params, where = _matching_events(groups, "e.id, e.session_id, e.agent_id, e.seq, e.ts, e.kind, e.tool_name, e.text",
+                                          True, any_word)
     if session_id:
         where.append("e.session_id = ?")
         params.append(session_id)
@@ -114,6 +120,9 @@ def search_events(conn: sqlite3.Connection, query: str, *, project: str | None =
     if project:
         where.append("e.session_id IN (SELECT id FROM sessions WHERE project_path = ? OR project_name = ?)")
         params += [project, project]
+    if agent:
+        where.append("e.session_id IN (SELECT id FROM sessions WHERE COALESCE(NULLIF(agent, ''), 'claude') = ?)")
+        params.append(agent)
     if where:
         sql += " AND " + " AND ".join(where)
     sql += " ORDER BY rank, e.ts DESC LIMIT ?"
@@ -128,16 +137,31 @@ def search_events(conn: sqlite3.Connection, query: str, *, project: str | None =
         f"SELECT id, title, project_name, project_path, started_at, outcome FROM sessions WHERE id IN "
         f"({','.join('?' * len({r['session_id'] for r in rows}))})", list({r["session_id"] for r in rows}))}
     for r in rows:
-        r["snippet"] = make_snippet(r.pop("text") or "", terms)
+        r["snippet"] = make_snippet((r["text"] if full_text else r.pop("text")) or "", terms, width)
         s = meta.get(r["session_id"], {})
         r.update({"title": s.get("title"), "project_name": s.get("project_name"), "started_at": s.get("started_at"),
                   "outcome": s.get("outcome")})
     return rows
 
 
+def summary_matches(conn: sqlite3.Connection, groups: list[dict], *, project: str | None = None,
+                    agent: str | None = None, limit: int = 200) -> list[dict]:
+    """Sessions whose title, summary, tags or first prompt hold every group (substring match), newest first."""
+    clause, params = _like_groups("(COALESCE(title,'') || ' ' || COALESCE(summary,'') || ' ' || COALESCE(tags_json,'') || ' ' || COALESCE(first_prompt,''))", groups)
+    sql = f"SELECT id, title, project_name, started_at, outcome, summary, agent FROM sessions WHERE {clause}"
+    if project:
+        sql += " AND (project_path = ? OR project_name = ?)"
+        params += [project, project]
+    if agent:
+        sql += " AND COALESCE(NULLIF(agent, ''), 'claude') = ?"
+        params.append(agent)
+    return [dict(r) for r in conn.execute(sql + " ORDER BY started_at DESC LIMIT ?", [*params, limit]).fetchall()]
+
+
 def search_sessions(conn: sqlite3.Connection, query: str, *, project: str | None = None, limit: int = 10,
                     glossary: bool = False) -> list[dict]:
-    """Sessions ranked by transcript matches plus title/summary/tag matches."""
+    """Sessions ranked by transcript matches plus title/summary/tag matches (the dashboard's and the CLI's search;
+    the MCP tool search_sessions shows messages instead: search_messages)."""
     groups = query_groups(conn, query, glossary=glossary)
     terms = [n for g in groups for n in g["names"]]
     if not terms:
@@ -153,12 +177,7 @@ def search_sessions(conn: sqlite3.Connection, query: str, *, project: str | None
         s["score"] += 1.0
         if len(s["snippets"]) < 3:
             s["snippets"].append({"kind": h["kind"], "seq": h["seq"], "agent_id": h["agent_id"], "text": h["snippet"]})
-    clause, params = _like_groups("(COALESCE(title,'') || ' ' || COALESCE(summary,'') || ' ' || COALESCE(tags_json,'') || ' ' || COALESCE(first_prompt,''))", groups)
-    sql = f"SELECT id, title, project_name, started_at, outcome, summary FROM sessions WHERE {clause}"
-    if project:
-        sql += " AND (project_path = ? OR project_name = ?)"
-        params += [project, project]
-    for r in conn.execute(sql + " LIMIT 200", params).fetchall():
+    for r in summary_matches(conn, groups, project=project):
         s = by_session.setdefault(r["id"], {
             "session_id": r["id"], "title": r["title"], "project_name": r["project_name"], "started_at": r["started_at"],
             "outcome": r["outcome"], "hits": 0, "snippets": [], "score": 0.0,
@@ -168,6 +187,113 @@ def search_sessions(conn: sqlite3.Connection, query: str, *, project: str | None
             s["snippets"].insert(0, {"kind": "summary", "seq": None, "agent_id": "", "text": make_snippet(r["summary"], terms)})
     ranked = sorted(by_session.values(), key=lambda s: (s["score"], s["started_at"] or ""), reverse=True)
     return ranked[:limit]
+
+
+TRANSCRIPT_KINDS = ("prompt", "text", "command", "interrupt", "compact")  # what get_transcript shows by default
+TOOL_KINDS = ("tool_use", "tool_result")  # what it adds with include_tools
+HIT_CHARS, PROMPT_CHARS, REPLY_CHARS = 400, 300, 400  # how much of a hit, its prompt and the reply after it to show
+
+
+def highlight(text: str, terms: list[str]) -> str:
+    """`text` with every match of `terms` wrapped in «», overlapping matches as one."""
+    spans = sorted((m.start(), m.end()) for t in terms if t for m in re.finditer(re.escape(t), text, flags=re.I))
+    merged: list[list[int]] = []
+    for a, b in spans:
+        if merged and a <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], b)
+        else:
+            merged.append([a, b])
+    out, last = [], 0
+    for a, b in merged:
+        out += [text[last:a], "«", text[a:b], "»"]
+        last = b
+    return "".join(out) + text[last:]
+
+
+def message_window(text: str, terms: list[str], width: int = HIT_CHARS) -> str:
+    """Up to `width` characters of `text` (whitespace flattened) around its first match, matches highlighted."""
+    flat = re.sub(r"\s+", " ", text or "").strip()
+    lower = flat.lower()
+    pos = min((i for i in (lower.find(t.lower()) for t in terms if t) if i >= 0), default=0)
+    start = max(0, min(pos - width // 3, len(flat) - width))
+    end = min(len(flat), start + width)
+    return ("…" if start else "") + highlight(flat[start:end], terms) + ("…" if end < len(flat) else "")
+
+
+def _head(text: str, width: int) -> str:
+    flat = re.sub(r"\s+", " ", text or "").strip()
+    return flat if len(flat) <= width else flat[:width - 1] + "…"
+
+
+def search_messages(conn: sqlite3.Connection, query: str, *, project: str | None = None, agent: str | None = None,
+                    limit: int = 8, glossary: bool = False) -> list[dict]:
+    """The transcript messages that best match the query, best first, each with the exchange around it.
+
+    Messages with every word come first, ranked by FTS5 bm25; when there are fewer than `limit` of them, messages with
+    any of the words follow, also by bm25 (so a question asked in plain words still finds the message that answers it).
+    Each hit: session_id, title, project_name, started_at, outcome, agent, seq, agent_id, kind, tool_name, `match`
+    ("all" or "any"), `text` (a window of the message around the match), `offset` (where get_transcript opens on it;
+    with `include_tools` for a tool call or result; None in a subagent's transcript), and `prompt` / `reply`: the
+    user's prompt before the message and the agent's next reply after it, before the next prompt (each seq, offset,
+    text, or None). A message already shown as another hit's prompt or reply is not shown again as a hit."""
+    groups = query_groups(conn, query, glossary=glossary)
+    if not any(g["names"] for g in groups):
+        return []
+    from ..storage.fts import any_word_terms
+
+    terms = list(dict.fromkeys([n for g in groups for n in g["names"]] +
+                               [t for g in groups if not g["term"] for t in any_word_terms(g["text"])]))
+    shown_terms = [t for t in terms if len(t) >= 3] or terms  # "is" would light up inside every other word
+    pool = max(limit, 1) * 5  # events read per pass: several can collapse into one shown exchange
+    hits: list[dict] = []
+    shown: set[tuple] = set()
+    read: set[int] = set()
+
+    def neighbour(sid: str, agent_id: str, kind: str, seq: int, before: bool, stop: int | None = None):
+        sql = (f"SELECT seq, text FROM events WHERE session_id = ? AND agent_id = ? AND kind = ? AND seq {'<' if before else '>'} ?"
+               + ("" if stop is None else " AND seq < ?") + f" ORDER BY seq {'DESC' if before else 'ASC'} LIMIT 1")
+        return conn.execute(sql, [sid, agent_id, kind, seq, *([] if stop is None else [stop])]).fetchone()
+
+    def offset(sid: str, agent_id: str, seq: int, tools: bool) -> int | None:
+        if agent_id:
+            return None
+        kinds = TRANSCRIPT_KINDS + (TOOL_KINDS if tools else ())
+        return conn.execute(f"SELECT COUNT(*) FROM events WHERE session_id = ? AND agent_id = '' AND seq < ? AND kind IN "
+                            f"({','.join('?' * len(kinds))})", [sid, seq, *kinds]).fetchone()[0]
+
+    for any_word in (False, True):
+        if len(hits) >= limit:
+            break
+        for r in search_events(conn, query, project=project, agent=agent, limit=pool, groups=groups, any_word=any_word,
+                               full_text=True):
+            if len(hits) >= limit:
+                break
+            if r["id"] in read:
+                continue
+            read.add(r["id"])
+            sid, aid, seq = r["session_id"], r["agent_id"], r["seq"]
+            if (sid, aid, seq) in shown:
+                continue
+            prompt = None if r["kind"] == "prompt" else neighbour(sid, aid, "prompt", seq, True)
+            nxt = neighbour(sid, aid, "prompt", seq, False)
+            reply = neighbour(sid, aid, "text", seq, False, nxt["seq"] if nxt else None)
+            hits.append({
+                "session_id": sid, "title": r["title"], "project_name": r["project_name"], "started_at": r["started_at"],
+                "outcome": r["outcome"], "seq": seq, "agent_id": aid, "kind": r["kind"], "tool_name": r["tool_name"],
+                "match": "any" if any_word else "all", "text": message_window(r["text"] or "", shown_terms),
+                "offset": offset(sid, aid, seq, r["kind"] in TOOL_KINDS), "include_tools": r["kind"] in TOOL_KINDS,
+                "prompt": prompt and {"seq": prompt["seq"], "offset": offset(sid, aid, prompt["seq"], False),
+                                      "text": _head(prompt["text"], PROMPT_CHARS), "repeat": (sid, aid, prompt["seq"]) in shown},
+                "reply": reply and {"seq": reply["seq"], "offset": offset(sid, aid, reply["seq"], False),
+                                    "text": _head(reply["text"], REPLY_CHARS), "repeat": (sid, aid, reply["seq"]) in shown},
+            })
+            shown |= {(sid, aid, x) for x in (seq, prompt and prompt["seq"], reply and reply["seq"]) if x is not None}
+    if hits:
+        ids = list({h["session_id"] for h in hits})
+        agents = dict(conn.execute(f"SELECT id, agent FROM sessions WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall())
+        for h in hits:
+            h["agent"] = agents.get(h["session_id"])
+    return hits
 
 
 def search_knowledge(conn: sqlite3.Connection, query: str | None = None, *, project: str | None = None,
