@@ -1,0 +1,12 @@
+{
+  "name": "interlatch",
+  "owner": { "name": "Chatixia-AI" },
+  "description": "Interlatch: shared memory for your coding agents",
+  "plugins": [
+    {
+      "name": "interlatch",
+      "source": "./plugins/claude-code",
+      "description": "Records every Claude Code session locally and lets Claude search past sessions and lessons over MCP"
+    }
+  ]
+}

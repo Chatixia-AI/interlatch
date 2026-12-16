@@ -2071,6 +2071,48 @@
      }
     ]
    },
+   "plugin": {
+    "aliases": [],
+    "defaults": {
+     "fn": "<fn cmd_plugin>"
+    },
+    "hidden": false,
+    "options": [
+     {
+      "action": "_StoreAction",
+      "choices": [
+       "status",
+       "adopt"
+      ],
+      "const": null,
+      "default": "status",
+      "dest": "action",
+      "exclusive_group": null,
+      "help_suppressed": false,
+      "metavar": null,
+      "nargs": "?",
+      "option_strings": [],
+      "required": false,
+      "type": null
+     },
+     {
+      "action": "_StoreTrueAction",
+      "choices": null,
+      "const": true,
+      "default": false,
+      "dest": "quiet",
+      "exclusive_group": null,
+      "help_suppressed": false,
+      "metavar": null,
+      "nargs": 0,
+      "option_strings": [
+       "--quiet"
+      ],
+      "required": false,
+      "type": null
+     }
+    ]
+   },
    "profile": {
     "aliases": [],
     "defaults": {

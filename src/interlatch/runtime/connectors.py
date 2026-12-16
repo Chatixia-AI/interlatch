@@ -61,7 +61,12 @@ def claude_status(cfg: Config, conn: sqlite3.Connection) -> dict:
     default_dir = Path("~/.claude").expanduser()
     scan_dirs = dirs or [default_dir]
     on_disk = sum(len(list(d.glob("projects/*/*.jsonl"))) for d in scan_dirs if (d / "projects").is_dir())
+    from .plugin import claude_plugin_enabled
+
     hooks = hooks_installed(cfg)
+    plugin = claude_plugin_enabled(cfg)  # the plugin brings both hooks and the MCP server
+    if plugin:  # its SessionStart hook injects knowledge only when [inject] session_start is on
+        hooks = {**hooks, "SessionEnd": True, "SessionStart": cfg.inject_session_start}
     rec = _recorded(conn, "agent = 'claude' AND source = 'transcript'")
     recovered = _recorded(conn, "agent = 'claude' AND source IN ('history', 'codex-import')")
     connected = bool(dirs)
@@ -88,7 +93,7 @@ def claude_status(cfg: Config, conn: sqlite3.Connection) -> dict:
              "detail": tr("scanned every sync") if connected else tr("not scanned (disconnected)")},
             {"key": "hook", "label": tr("SessionEnd hook"), "ok": bool(hooks.get("SessionEnd")),
              "detail": tr("archives and analyzes each session as it ends")},
-            {"key": "mcp", "label": tr("MCP server in Claude Code"), "ok": mcp_registered(),
+            {"key": "mcp", "label": tr("MCP server in Claude Code"), "ok": plugin or mcp_registered(),
              "detail": tr("Claude can search your sessions and knowledge")},
             {"key": "inject", "label": tr("Knowledge injection"), "ok": bool(hooks.get("SessionStart")), "optional": True,
              "detail": tr("SessionStart hook adds the project's knowledge base to new sessions")},
@@ -104,10 +109,14 @@ def claude_status(cfg: Config, conn: sqlite3.Connection) -> dict:
 def connect_claude(cfg: Config, exe: str) -> list[str]:
     from .install import install_hooks, install_mcp
 
+    from .plugin import adopt, claude_plugin_enabled
+
     actions = []
     if not cfg.claude_dirs:
         set_config_value(cfg, "sources", "claude_dirs", '["~/.claude"]')
         actions.append(tr("recording {where}", where="~/.claude"))
+    if claude_plugin_enabled(cfg):  # the plugin brings the hooks and MCP server
+        return actions + adopt(cfg)
     actions += install_hooks(cfg, exe, inject=cfg.inject_session_start)
     actions += install_mcp(cfg, exe)
     return actions
@@ -155,7 +164,9 @@ def codex_status(cfg: Config, conn: sqlite3.Connection) -> dict:
     recovered = _recorded(conn, "source = 'codex-import'")
     notify = _codex_notify(home)
     notify_owner = Path(notify[0]).name if isinstance(notify, list) and notify else None
-    mcp = codex_mcp_registered(home)
+    from .plugin import codex_plugin_enabled
+
+    mcp = codex_plugin_enabled() or codex_mcp_registered(home)
     return {
         "name": "codex",
         "label": "Codex",
@@ -196,6 +207,10 @@ def connect_codex(cfg: Config, exe: str) -> list[str]:
     if not cfg.codex_dirs:
         set_config_value(cfg, "sources", "codex_dirs", f'["{_tilde(home)}"]')
         actions.append(tr("recording {where}", where=_tilde(home)))
+    from .plugin import codex_plugin_enabled, remove_codex_mcp
+
+    if codex_plugin_enabled():  # the plugin brings the MCP server
+        return actions + remove_codex_mcp(cfg)
     binary = cfg.codex_bin()
     if not binary:
         return actions + [tr("MCP registration skipped: codex CLI not found")]

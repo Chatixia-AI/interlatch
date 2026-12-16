@@ -47,6 +47,7 @@ EXPECTED_COMMANDS = {
     "config": [],
     "migrate": [],
     "mcp": [],
+    "plugin": [],
     "leaderboard": [],
     "mirror": [],
     "storage": [],

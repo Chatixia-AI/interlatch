@@ -37,6 +37,27 @@ INSTRUCTIONS = (
     "deployed, what the user prefers, or where an earlier deliverable is, before re-deriving it. "
     "When you start work in a project, call `resume` first: where the last session left things and what changed since."
 )
+# Codex starts a plugin's MCP server in the plugin's own folder, so this server can't see the agent's working directory
+FOLDER_UNKNOWN_INSTRUCTIONS = (
+    " This server runs outside your working directory: pass `project` (your working directory's full path) to "
+    "`resume`, `project_knowledge` and the other tools that take one."
+)
+NEED_PROJECT_TEXT = ("Pass `project`: your working directory's full path. Interlatch's Codex plugin runs this server "
+                     "outside it, so it can't tell which project you are in.")
+PLUGIN_PROFILES_TEXT = ("Interlatch shows nothing through its Codex plugin on a computer with several hubs (named "
+                        "profiles): the plugin's server can't tell which hub your folder belongs to. Ask the user to "
+                        "run `interlatch connect codex`, which gives Codex a server that can.")
+
+
+def folder_unknown() -> bool:
+    """This server was started by Interlatch's Codex plugin, in the plugin's folder rather than the agent's."""
+    from ..runtime.plugin import CODEX, via_plugin
+
+    return via_plugin() == CODEX
+
+
+def instructions() -> str:
+    return INSTRUCTIONS + (FOLDER_UNKNOWN_INSTRUCTIONS if folder_unknown() else "")
 
 _HERE = "the project of the folder the MCP server runs in"
 _PROJECT_PROP = {"type": "string", "description": "Project path, folder name or label (`my-app` or `/Users/me/my-app`). "
@@ -283,8 +304,21 @@ class Tools:
         self.cfg = cfg
         self.conn = connect(cfg.db_path)
         self.cwd = os.getcwd()
-        # named profiles: only what the agent's folder owns (Personal's, a profile's, or nothing while it waits)
-        self.owner = scoped_for(cfg, self.conn, self.cwd)
+        self.folder_known = not folder_unknown()
+        if self.folder_known:
+            # named profiles: only what the agent's folder owns (Personal's, a profile's, or nothing while it waits)
+            self.owner = scoped_for(cfg, self.conn, self.cwd)
+        else:  # with named profiles, whose folder the agent is in is unknown: show nothing rather than guess
+            from ..core.profiles import RegistryError
+            from ..projects.scope import scope
+
+            try:
+                has_profiles = cfg.profiles is not None
+            except RegistryError:
+                has_profiles = True
+            self.owner = WAITING if has_profiles else None
+            if self.owner:
+                scope(self.conn, self.owner)
         self.client: str | None = None  # the MCP client's own name, from `initialize`
 
     def _resolve_project(self, project: str | None) -> str | None:
@@ -304,6 +338,8 @@ class Tools:
         from ..projects.resume import agent_of_client, resume_text
         from ..runtime.hooks import _project_here
 
+        if not project and not self.folder_known:
+            return NEED_PROJECT_TEXT
         path = self._resolve_project(project) if project else _project_here(self.conn, self.cwd)
         name = project_labels(self.conn).get(path) or path.rstrip("/").rsplit("/", 1)[-1]
         agent = agent if agent in AGENTS else agent_of_client(self.client)
@@ -443,6 +479,8 @@ class Tools:
         if project and project.lower() in ("global", GLOBAL):
             row = self.conn.execute("SELECT * FROM project_kb WHERE project_path = ?", (GLOBAL,)).fetchone()
             return row["markdown"] if row else "No global playbook has been synthesized yet."
+        if not project and not self.folder_known:
+            return NEED_PROJECT_TEXT
         path = self._resolve_project(project) if project else None
         kb = None
         if path:
@@ -493,7 +531,8 @@ class Tools:
             if about:
                 lines += ["", about]
             return "\n".join(lines)
-        path = self._resolve_project(project) if project else (kb_for_path(self.conn, self.cwd) or {}).get("project_path")
+        path = (self._resolve_project(project) if project
+                else (kb_for_path(self.conn, self.cwd) or {}).get("project_path") if self.folder_known else None)
         entries = glossary_entries(self.conn, project=path) if path else glossary_entries(self.conn)
         if not entries:
             return "No glossary yet."
@@ -620,7 +659,7 @@ def _handle(msg, handlers) -> dict | None:
                 "protocolVersion": requested if requested in SUPPORTED_VERSIONS else SUPPORTED_VERSIONS[0],
                 "capabilities": {"tools": {"listChanged": False}},
                 "serverInfo": {"name": "interlatch", "version": __version__},
-                "instructions": INSTRUCTIONS,
+                "instructions": instructions(),
             }
         elif method == "ping":
             result = {}
@@ -632,7 +671,8 @@ def _handle(msg, handlers) -> dict | None:
             if not fn:
                 result = {"content": [{"type": "text", "text": f"Unknown tool {name}"}], "isError": True}
             elif getattr(fn, "__self__", None) is not None and getattr(fn.__self__, "owner", None) == WAITING:
-                result = {"content": [{"type": "text", "text": WAITING_TEXT}], "isError": False}
+                text = WAITING_TEXT if getattr(fn.__self__, "folder_known", True) else PLUGIN_PROFILES_TEXT
+                result = {"content": [{"type": "text", "text": text}], "isError": False}
             else:
                 tool = next((t for t in TOOLS if t["name"] == name), None)
                 try:

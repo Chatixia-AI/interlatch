@@ -163,6 +163,22 @@ def test_without_profiles_nothing_is_scoped(synced, monkeypatch):
     assert not tools.conn.execute("SELECT name FROM sqlite_temp_master WHERE type = 'view'").fetchall()
 
 
+def test_the_codex_plugins_server_shows_nothing_when_profiles_exist(profiled, monkeypatch):
+    """Codex runs a plugin's MCP server in the plugin's folder: which profile owns the agent's folder is unknown, so
+    it must show nothing rather than Personal's archive (what the plugin's folder would route to)."""
+    from interlatch.interfaces.mcp import PLUGIN_PROFILES_TEXT, _handle
+
+    monkeypatch.setenv("INTERLATCH_PLUGIN", "codex")
+    tools = _tools(profiled["cfg"], monkeypatch, MINE)  # a Personal folder: still nothing
+    assert tools.owner == WAITING
+    text = _everything(tools)
+    for word in ACME + PERSONAL:
+        assert word not in text, word
+    reply = _handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                     "params": {"name": "recent_sessions", "arguments": {}}}, {"recent_sessions": tools.recent_sessions})
+    assert reply["result"]["content"][0]["text"] == PLUGIN_PROFILES_TEXT
+
+
 def test_an_unreadable_registry_shows_agents_nothing(profiled, monkeypatch):
     (profiled["cfg"].home / "profiles.toml").write_text("[profiles.broken\n")
     tools = _tools(profiled["cfg"], monkeypatch, MINE)
