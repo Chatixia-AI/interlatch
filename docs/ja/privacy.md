@@ -154,4 +154,4 @@ claude.ai や ChatGPT のエクスポートを取り込むときはチャット�
 
 **Limited Use。** 拡張による上記データの利用は、[Chrome ウェブストアのユーザーデータポリシー](https://developer.chrome.com/docs/webstore/program-policies/policies)（[Limited Use の要件](https://developer.chrome.com/docs/webstore/program-policies/limited-use)を含む）に準拠しています。
 
-**連絡先:** [chatixia.dev@gmail.com](mailto:chatixia.dev@gmail.com)
+**連絡先:** [privacy@chatixia.ai](mailto:privacy@chatixia.ai)
