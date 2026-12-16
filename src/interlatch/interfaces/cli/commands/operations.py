@@ -398,3 +398,67 @@ def add_container(sub) -> None:
     s = sub.add_parser("container", help="run a hub in a container (docker/): set it up from INTERLATCH_* (or CHRONICLE_*) variables, "
                                          "then serve the dashboard and sync every 15 minutes")
     s.set_defaults(fn=cmd_container)
+
+
+def cmd_traces(args) -> int:
+    """`interlatch traces`: sessions as traces in Langfuse, LangSmith or an OTLP collector ([traces] to): what goes,
+    test the connection, or send now."""
+    from ....application.records import resolve_session_id
+    from ....core.util import setup_logging
+    from ....sharing import traces
+
+    cfg = load_cfg()
+    console = new_console()
+    path = traces.env_path(cfg)
+    dest = args.to or cfg.traces_to
+    if not dest:
+        console.print("Traces are off. To send each session as a trace: put the keys in "
+                      f"{path} (chmod 600), e.g. LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY, or LANGSMITH_API_KEY, "
+                      "then `interlatch config set traces.to langfuse` (or langsmith, otlp) and `interlatch traces test`. "
+                      "See docs/traces.md.", highlight=False)
+        return 0
+    if args.action == "test":
+        try:
+            console.print(traces.check(cfg, dest), highlight=False)
+        except traces.TraceError as exc:
+            console.print(f"[red]{exc}[/]", highlight=False)
+            return 1
+        return 0
+    if args.action == "sync":
+        setup_logging(cfg.logs_dir)
+        ids = None
+        if args.session:
+            conn = open_archive(cfg)
+            ids = [resolve_session_id(conn, ref) for ref in args.session]
+            conn.close()
+            if None in ids:
+                console.print(f"[red]no unique session matches {args.session[ids.index(None)]!r}[/]", highlight=False)
+                return 2
+        res = traces.sync(cfg, dest=dest, limit=args.limit, session_ids=ids, dry_run=args.dry_run)
+        console.print(f"traces ({dest}): {res.summary()}", highlight=False)
+        return 1 if res.get("error") else 0
+    conn = open_archive(cfg)
+    due = traces.candidates(conn, cfg, dest=dest, limit=100000)
+    previous = traces.last(conn)
+    conn.close()
+    try:
+        url, _ = traces.endpoint(cfg, dest)
+    except traces.TraceError as exc:
+        url = f"not set up: {exc}"
+    console.print(f"to: {dest} ({url})\nincludes: {cfg.traces_include}"
+                  f"{' (prompts, replies and tool input/output, redacted)' if cfg.traces_include == 'everything' else ' (no prompts or replies)'}"
+                  f"\nsessions due: {len(due)}" + (f" (started in the last {cfg.traces_days} days)" if cfg.traces_days else "")
+                  + (f"\nlast run: {previous.get('at')}: {traces.Report(previous).summary()}" if previous else ""),
+                  highlight=False)
+    return 0
+
+
+def add_traces(sub) -> None:
+    s = sub.add_parser("traces", help="sessions as traces in Langfuse, LangSmith or an OpenTelemetry collector: what "
+                                      "goes, test the connection, or send now")
+    s.add_argument("action", nargs="?", choices=["status", "test", "sync"], default="status")
+    s.add_argument("--to", choices=["langfuse", "langsmith", "otlp"], help="instead of [traces] to")
+    s.add_argument("--session", nargs="+", help="with sync: send these sessions (ids or prefixes), whatever their age")
+    s.add_argument("--limit", type=int, default=200, help="with sync: at most this many sessions this run")
+    s.add_argument("--dry-run", action="store_true", help="with sync: count what would go, send nothing")
+    s.set_defaults(fn=cmd_traces)

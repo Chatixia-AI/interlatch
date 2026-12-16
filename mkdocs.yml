@@ -77,6 +77,7 @@ nav:
       - Joining your team's hub: join-a-hub.md
       - Several hubs on one computer: profiles.md
       - A copy in Postgres: postgres.md
+      - Traces in Langfuse or LangSmith: traces.md
   - Reference:
       - What gets recorded and how analysis works: analysis.md
       - Configuration: configuration.md
@@ -99,6 +100,7 @@ nav:
       - チームのハブに参加する: ja/join-a-hub.md
       - 1 台のコンピューターで複数のハブ: ja/profiles.md
       - Postgres へのコピー: ja/postgres.md
+      - Langfuse や LangSmith へのトレース: ja/traces.md
       - 記録される内容と分析の仕組み: ja/analysis.md
       - 設定: ja/configuration.md
       - データとプライバシー: ja/privacy.md
