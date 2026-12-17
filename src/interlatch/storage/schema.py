@@ -4,8 +4,9 @@ by name, never gated on this number."""
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 25  # 24: knowledge_links and knowledge.links_hash, the known things each lesson names (knowledge/links.py)
+SCHEMA_VERSION = 26  # 24: knowledge_links and knowledge.links_hash, the known things each lesson names (knowledge/links.py)
                      # 25: migrations, the upgrade steps an archive has had (storage/migrations.py)
+                     # 26: events_words_fts, the word-level index of transcripts (storage/fts.py words_text)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS kv (
@@ -151,6 +152,33 @@ CREATE TRIGGER IF NOT EXISTS events_ai AFTER INSERT ON events WHEN new.searchabl
 END;
 CREATE TRIGGER IF NOT EXISTS events_ad AFTER DELETE ON events WHEN old.searchable = 1 BEGIN
     INSERT INTO events_fts(events_fts, rowid, text) VALUES ('delete', old.id, old.text);
+END;
+-- Words, beside the trigram index above (which substring search keeps using): words stemmed (porter, and Portuguese
+-- light stems), runs of Chinese/Japanese/Korean characters as overlapping 2-character pieces (storage/fts.py
+-- words_text). Contentless: the text is in events. Interlatch keeps it itself (storage/sqlite.index_pending_words):
+-- the triggers below only note what changed, with built-in SQL, so an older Interlatch or a plain sqlite3 session can
+-- still write events; what they wrote is indexed when Interlatch next opens the archive or searches it.
+CREATE VIRTUAL TABLE IF NOT EXISTS events_words_fts USING fts5(
+    text, content='', tokenize='porter unicode61 remove_diacritics 2'
+);
+CREATE TABLE IF NOT EXISTS events_words_pending (  -- what the word index still has to take in or out, oldest first
+    n INTEGER PRIMARY KEY,
+    event_id INTEGER NOT NULL,
+    op TEXT NOT NULL,  -- 'add': the event as it is now; 'remove': old_text, as it was indexed
+    old_text TEXT
+);
+DROP TRIGGER IF EXISTS events_words_ai;
+DROP TRIGGER IF EXISTS events_words_ad;
+DROP TRIGGER IF EXISTS events_words_au;
+CREATE TRIGGER IF NOT EXISTS events_words_pending_ai AFTER INSERT ON events WHEN new.searchable = 1 BEGIN
+    INSERT INTO events_words_pending(event_id, op) VALUES (new.id, 'add');
+END;
+CREATE TRIGGER IF NOT EXISTS events_words_pending_ad AFTER DELETE ON events WHEN old.searchable = 1 BEGIN
+    INSERT INTO events_words_pending(event_id, op, old_text) VALUES (old.id, 'remove', old.text);
+END;
+CREATE TRIGGER IF NOT EXISTS events_words_pending_au AFTER UPDATE OF text, searchable ON events BEGIN
+    INSERT INTO events_words_pending(event_id, op, old_text) SELECT old.id, 'remove', old.text WHERE old.searchable = 1;
+    INSERT INTO events_words_pending(event_id, op) SELECT new.id, 'add' WHERE new.searchable = 1;
 END;
 
 CREATE TABLE IF NOT EXISTS tool_calls (

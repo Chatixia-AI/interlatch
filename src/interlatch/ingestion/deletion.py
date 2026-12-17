@@ -11,6 +11,7 @@ from ..core.config import Config
 from ..core.util import file_lock, utcnow_iso
 from ..sources.claude.files import session_dir_for
 from ..storage.kv import kv_get, kv_set
+from ..storage.sqlite import index_pending_words
 
 
 def forgotten_ids(conn: sqlite3.Connection) -> set[str]:
@@ -35,6 +36,7 @@ def _forget(conn: sqlite3.Connection, sid: str, delete_transcript: bool) -> list
     removed = []
     for table in ("events", "tool_calls", "session_files", "subagents", "api_calls", "artifacts"):
         conn.execute(f"DELETE FROM {table} WHERE session_id = ?", (sid,))
+    index_pending_words(conn)  # its words out of the word index too
     n = conn.execute("DELETE FROM knowledge WHERE session_id = ?", (sid,)).rowcount
     conn.execute("DELETE FROM analyses WHERE target = ?", (sid,))
     conn.execute("DELETE FROM sessions WHERE id = ?", (sid,))
