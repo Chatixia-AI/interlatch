@@ -4,8 +4,9 @@ by name, never gated on this number."""
 
 from __future__ import annotations
 
-SCHEMA_VERSION = 25  # 24: knowledge_links and knowledge.links_hash, the known things each lesson names (knowledge/links.py)
+SCHEMA_VERSION = 26  # 24: knowledge_links and knowledge.links_hash, the known things each lesson names (knowledge/links.py)
                      # 25: migrations, the upgrade steps an archive has had (storage/migrations.py)
+                     # 26: events_words_fts, the word-level index of transcripts (storage/fts.py words_text)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS kv (
@@ -151,6 +152,23 @@ CREATE TRIGGER IF NOT EXISTS events_ai AFTER INSERT ON events WHEN new.searchabl
 END;
 CREATE TRIGGER IF NOT EXISTS events_ad AFTER DELETE ON events WHEN old.searchable = 1 BEGIN
     INSERT INTO events_fts(events_fts, rowid, text) VALUES ('delete', old.id, old.text);
+END;
+-- Words, beside the trigram index above (which substring search keeps using): words stemmed (porter), and runs of
+-- Chinese/Japanese/Korean characters as overlapping 2-character pieces, which interlatch_words() writes out first
+-- (storage/fts.py words_text; every connection from storage/sqlite.connect has it). Contentless: the text is in events.
+CREATE VIRTUAL TABLE IF NOT EXISTS events_words_fts USING fts5(
+    text, content='', tokenize='porter unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER IF NOT EXISTS events_words_ai AFTER INSERT ON events WHEN new.searchable = 1 BEGIN
+    INSERT INTO events_words_fts(rowid, text) VALUES (new.id, interlatch_words(new.text));
+END;
+CREATE TRIGGER IF NOT EXISTS events_words_ad AFTER DELETE ON events WHEN old.searchable = 1 BEGIN
+    INSERT INTO events_words_fts(events_words_fts, rowid, text) VALUES ('delete', old.id, interlatch_words(old.text));
+END;
+CREATE TRIGGER IF NOT EXISTS events_words_au AFTER UPDATE OF text, searchable ON events BEGIN
+    INSERT INTO events_words_fts(events_words_fts, rowid, text)
+    SELECT 'delete', old.id, interlatch_words(old.text) WHERE old.searchable = 1;
+    INSERT INTO events_words_fts(rowid, text) SELECT new.id, interlatch_words(new.text) WHERE new.searchable = 1;
 END;
 
 CREATE TABLE IF NOT EXISTS tool_calls (

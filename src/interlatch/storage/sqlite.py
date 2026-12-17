@@ -6,6 +6,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from .fts import words_text
 from .migrations import init_schema
 
 
@@ -16,6 +17,7 @@ def connect(db_path: Path, *, readonly: bool = False) -> sqlite3.Connection:
     else:
         conn = sqlite3.connect(db_path, timeout=60, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.create_function("interlatch_words", 1, words_text, deterministic=True)  # the word index's triggers
     conn.execute("PRAGMA busy_timeout = 60000")
     if not readonly:
         conn.execute("PRAGMA journal_mode = WAL")

@@ -1,5 +1,6 @@
-"""search_sessions over MCP shows messages: every word first, then any word, ranked by bm25, each with its position
-for get_transcript and the exchange around it (the prompt before, the reply after)."""
+"""search_sessions over MCP shows messages: ranked on the word index (stemmed words, CJK as 2-character pieces) by bm25
+with the exchange around each message counting too, every word first, each with its position for get_transcript and
+the exchange around it (the prompt before, the reply after); the trigram index when the word index finds nothing."""
 
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import pytest
 from interlatch.application.search import query_groups, search_messages
 from interlatch.core.sessions import Event, ParsedSession
 from interlatch.interfaces.mcp import Tools
-from interlatch.storage.fts import any_word_terms, fts_query
+from interlatch.storage.fts import any_word_terms, fts_query, word_terms, words_query, words_text
 
 LOGIN, CACHE = "aaaa1111-0000-0000-0000-000000000001", "bbbb2222-0000-0000-0000-000000000002"
 
@@ -78,7 +79,7 @@ def test_a_question_finds_the_message_that_answers_it_with_its_exchange(archive)
     question = "How did the redirect loop happen with the cookie?"
     assert [g["text"] for g in query_groups(conn, question)][:2] == ["How", "did"]  # no message has these
     hits = search_messages(conn, question)
-    assert hits and all(h["match"] == "any" for h in hits)
+    assert hits and all(h["match"] in ("any", "exchange") for h in hits)
     best = hits[0]
     assert (best["session_id"], best["seq"], best["kind"]) == (LOGIN, 3, "text")  # "redirect", "loop", "cookie"
     assert best["prompt"]["seq"] == 0 and best["prompt"]["text"].startswith("Why does the login page")
@@ -130,8 +131,112 @@ def test_mcp_reply_shows_positions_and_the_exchange(archive):
     assert lines[0].endswith(" message(s) matching 'How did the redirect loop happen with the cookie?':")
     assert lines[1] == "No message has every word; these have some of them, best first."
     assert f"`{LOGIN[:8]}`" in reply and "   USER @0: Why does the login page keep redirecting?" in reply
-    assert "   ▶ CLAUDE @1: «The» session «cookie» is set" in reply
+    assert "   ▶ CLAUDE @1: The session «cookie» is set" in reply  # question filler isn't highlighted
     assert "get_transcript(session_id, offset=N)" in lines[-1]
     tool = Tools(cfg).search_sessions("src/auth/session.py cookie domain")
     assert "▶ TOOL @1 (include_tools): Read: «src/auth/session.py»" in tool
     assert Tools(cfg).search_sessions("zzqx").startswith("No sessions matched 'zzqx'.")
+
+
+def test_words_text_cuts_cjk_runs_into_bigrams_and_leaves_words_to_the_tokenizer():
+    assert words_text("用Python写用户登录接口，ok") == " 用 Python 写用 用户 户登 登录 录接 接口 ，ok"
+    assert words_text(None) == "" and words_text("plain words") == "plain words"
+
+
+def test_word_terms_drop_question_filler_keep_identifiers_and_two_letter_words():
+    assert word_terms("How did the redirect loop happen with the cookie?") == ["redirect", "loop", "happen", "cookie"]
+    assert word_terms("fix src/auth/session.py") == ["fix", "src auth session py", "src", "auth", "session", "py"]
+    assert word_terms("登录") == ["登录"] and word_terms("什么缓存") == ["么缓", "缓存"]  # 什么: filler
+    assert word_terms("Qual é a configuração do CI?") == ["configuração", "CI"]
+    groups = [{"text": w, "names": [w], "term": None} for w in ["what", "is", "it"]]
+    assert words_query(groups) == '"what" OR "is" OR "it"'  # nothing but filler: kept
+    nasty = [{"text": w, "names": [w], "term": None} for w in ['x"y"z', "NEAR(a", "col:val*"]]
+    assert words_query(nasty, every=True) == '"NEAR" AND "col" AND "val"'  # FTS5 operators can't get through
+    term = {"text": "单点登录", "names": ["单点登录", "SSO"], "term": {"term": "SSO"}}
+    assert words_query([term]) == '"单点 点登 登录" OR "SSO"'  # a glossary name is one phrase
+
+
+def test_a_two_character_chinese_word_is_found(archive):
+    conn, _ = archive
+    hits = search_messages(conn, "缓存")  # too short for the trigram index
+    assert hits and hits[0]["session_id"] == CACHE and hits[0]["match"] == "all"
+    assert "«缓存»" in hits[0]["text"]
+
+
+def test_stemming_finds_other_forms_of_a_word(archive):
+    conn, _ = archive
+    hits = search_messages(conn, "redirects looping")
+    assert {h["seq"] for h in hits if h["session_id"] == LOGIN} >= {3}  # "redirect", "loops"
+
+
+def test_a_terse_reply_ranks_on_its_exchange(env):
+    from interlatch.ingestion.persistence import store_parsed
+    from interlatch.storage.sqlite import connect
+
+    cfg = env["cfg"]
+    conn = connect(cfg.db_path)
+    ps = _session("cccc3333-0000-0000-0000-000000000003", [
+        ("user", "prompt", "Which queue should the billing worker read from?"),
+        ("assistant", "text", "Two options: the Redis stream (simple) or the Kafka topic (replay). Which one?"),
+        ("user", "prompt", "the first one, keep it simple"),
+        ("assistant", "text", "Done."),
+    ])
+    store_parsed(conn, cfg, ps, claude_dir=Path(env["home"]), project_dir=None, transcript_path=Path(env["home"], ps.id),
+                 archive_path=Path(env["home"], ps.id), files_sig="test", agent="claude")
+    conn.commit()
+    hits = search_messages(conn, "which queue for the billing worker, redis or kafka?", limit=8)
+    shown = {(h["seq"], x) for h in hits for x in ("hit", "prompt", "reply") if (h if x == "hit" else h[x])}
+    by_seq = {h["seq"]: h for h in hits}
+    assert 2 in by_seq and by_seq[2]["match"] == "exchange"  # no word of its own: ranked on what it answers
+    assert by_seq[2]["reply"]["text"] == "Done."
+    assert shown
+    import interlatch.application.search as S
+
+    old = S.EXCHANGE_WEIGHT
+    try:
+        S.EXCHANGE_WEIGHT = 0
+        assert 2 not in {h["seq"] for h in search_messages(conn, "which queue for the billing worker, redis or kafka?")}
+    finally:
+        S.EXCHANGE_WEIGHT = old
+    conn.close()
+
+
+def test_a_piece_of_a_word_falls_back_to_the_trigram_index(archive):
+    conn, _ = archive
+    hits = search_messages(conn, "redirec")  # no word "redirec": the trigram index finds it inside "redirecting"
+    assert hits and hits[0]["session_id"] == LOGIN and hits[0]["match"] == "all"
+
+
+def test_the_word_index_follows_inserts_deletes_and_edits(archive):
+    conn, _ = archive
+
+    def found(q):
+        return {r[0] for r in conn.execute("SELECT rowid FROM events_words_fts WHERE events_words_fts MATCH ?", (q,))}
+
+    rowid = conn.execute("SELECT id FROM events WHERE session_id = ? AND seq = 3", (LOGIN,)).fetchone()[0]
+    assert rowid in found("cookie")
+    conn.execute("UPDATE events SET text = 'nothing to see' WHERE id = ?", (rowid,))
+    assert rowid not in found("cookie") and rowid in found("nothing")
+    conn.execute("UPDATE events SET searchable = 0 WHERE id = ?", (rowid,))
+    assert rowid not in found("nothing")
+    conn.execute("DELETE FROM events WHERE session_id = ?", (CACHE,))
+    assert not found("缓存")
+    conn.execute("INSERT INTO events_words_fts(events_words_fts) VALUES ('integrity-check')")
+
+
+def test_an_older_archive_gets_its_transcripts_into_the_word_index(archive):
+    from interlatch.storage.migrations import init_schema
+
+    conn, _ = archive
+    n = conn.execute("SELECT COUNT(*) FROM events WHERE searchable = 1").fetchone()[0]
+    conn.execute("INSERT INTO events_words_fts(events_words_fts) VALUES ('delete-all')")  # as before the index existed
+    conn.execute("DELETE FROM migrations WHERE name = 'index-event-words'")
+    conn.commit()
+
+    def indexed():
+        return conn.execute("SELECT COUNT(*) FROM events_words_fts WHERE events_words_fts MATCH ?",
+                            ('"cookie" OR "缓存" OR "src" OR "the" OR "ok"',)).fetchone()[0]
+
+    assert indexed() == 0
+    init_schema(conn)
+    assert indexed() == n and search_messages(conn, "缓存")[0]["match"] == "all"

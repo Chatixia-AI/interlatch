@@ -152,10 +152,18 @@ def scrub_analyses(conn: sqlite3.Connection) -> dict:
     return {"sessions_cleared": cleared, "sessions_redacted": len(sessions), "lessons_redacted": lessons}
 
 
+def index_event_words(conn: sqlite3.Connection) -> None:
+    """Schema 26: put the transcripts an archive already has into the word index (events_words_fts); new events go in
+    by trigger. Needs interlatch_words (storage/sqlite.connect registers it)."""
+    conn.execute("INSERT INTO events_words_fts(events_words_fts) VALUES ('delete-all')")
+    conn.execute("INSERT INTO events_words_fts(rowid, text) SELECT id, interlatch_words(text) FROM events WHERE searchable = 1")
+
+
 # The data changes an upgrade makes, in the order they were introduced. A new one goes here, under its own
 # name and with no legacy_gate — never gate a step on SCHEMA_VERSION: the number is only a marker of the
 # tables an archive has, and two steps may share it.
 UPGRADE_STEPS = (
     UpgradeStep("derive-maturity-stages", _derive_maturity_stages, legacy_gate=lambda v: v < 8),
     UpgradeStep("scrub-remote-analyses", scrub_analyses, legacy_gate=lambda v: 0 < v < 20),
+    UpgradeStep("index-event-words", index_event_words),
 )
