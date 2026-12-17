@@ -3,6 +3,23 @@
 <!-- Don't add lines here: a pull request puts its line in a new file in changelog.d/ (see changelog.d/README.md),
      and each release moves the files it took into a dated section below. -->
 
+## 0.31.0 (2026-12-17)
+
+- **Clearer MCP tools:** every tool of the [MCP server](docs/mcp.md) now says what it returns and when to use it rather
+  than the others, and every argument is described. Counts such as `limit` stay within a range (a negative `limit` no
+  longer returns everything), a wrong argument is refused with what was wrong, and a fault inside a tool is reported as
+  that tool failing, redacted like its results.
+- **A repository's own config can't run programs:** Interlatch reads a project folder's git state (branch, last
+  commit, what isn't committed) without letting that repository's `.git/config` name programs for git to execute —
+  a crafted repository could otherwise run code when its project page was opened. Every git call now goes through
+  one hardened helper that overrides the program-naming settings (signature checking, hooks, fsmonitor, pager,
+  ssh and credential helpers, the `ext::` transport).
+- **`search_sessions` finds messages, even for a whole question:** the [MCP tool](docs/mcp.md) used to need every word
+  of the query in one message, so a question asked in plain words (or in Chinese or Japanese, written without spaces)
+  usually found nothing. It now lists the best-matching messages, 8 by default: those with every word first, then
+  those with any of them, ranked by relevance (BM25). Each shows the user's prompt before it and the agent's reply
+  after it, and its position, so `get_transcript(offset=…)` opens it. The dashboard's search is unchanged.
+
 ## 0.30.0 (2026-12-04)
 
 - **A team project page you can act on:** on a team hub, a project's **Overview** starts with what changed since your
