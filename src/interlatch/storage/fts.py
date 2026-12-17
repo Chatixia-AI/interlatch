@@ -61,8 +61,9 @@ def short_terms(groups: list[dict]) -> list[str]:
 # Words, where the trigram index above has 3-character pieces: FTS5's porter + unicode61 tokenizer splits and stems
 # Latin-script text itself, and a run of the scripts written without spaces is written out first as its overlapping
 # 2-character pieces ("用户登录" -> "用户 户登 登录"), so a 2-character Chinese word is a term of its own. The index is
-# contentless: its triggers (storage/schema.py) delete with this same function, so changing what it writes needs an
-# upgrade step that rebuilds the index (storage/migrations.index_event_words).
+# contentless and kept by Interlatch itself (index_pending, from the queue the archive's triggers fill), which deletes
+# with this same function, so changing what it writes needs an upgrade step that rebuilds the index
+# (storage/migrations.index_event_words).
 _CJK_RUN = re.compile(f"[{_CJK}]+")
 _LATIN = re.compile(f"[^\\W_{_CJK}]+")
 WORD_TERMS = 64  # the most terms a word query is sent with
@@ -72,11 +73,68 @@ def _bigrams(run: str) -> list[str]:
     return [run] if len(run) == 1 else [run[i:i + 2] for i in range(len(run) - 1)]
 
 
+# Portuguese: porter only knows English, so a text that reads as Portuguese (is_portuguese) has its words written out
+# as light stems first (stem_pt: "mostrava", "mostrando" -> "mostr"); a question that reads as Portuguese looks up
+# each word both as typed and as that stem, so it still finds English messages. Spanish and other languages are left
+# to porter (and, for every language, to the trigram fallback).
+_PT_MARKERS = frozenset("""
+nao que para com uma um os da dos das em na nas isso isto esta este essa esse foi mais como por pelo pela voce tambem
+mas ou ao aos ser tem sao seu sua quando onde porque entao agora aqui ja so ainda muito pode fazer vou vai e
+""".split())
+_EN_MARKERS = frozenset("""
+the and is are was were this that with for you to of it in on be have has not but what which will can would should
+""".split())
+_WORDS = re.compile(r"[^\W\d_]+")
+# longest first; each needs a stem of 3+ letters left
+_PT_SUFFIXES = tuple(sorted("""
+amente mente acoes acao icoes icao ando endo indo ondo avamos avam aram eram iram ariam eriam iriam aria eria iria
+ava ada ado adas ados ida ido idas idos aste este iste ou ei am em ia iam ar er ir as es is os us
+""".split(), key=len, reverse=True))
+
+
+def is_portuguese(text: str) -> bool:
+    """Whether `text` reads as Portuguese: more of its first words are Portuguese function words than English ones."""
+    pt = en = 0
+    for w in _WORDS.findall(_fold(text[:4000])):
+        pt += w in _PT_MARKERS
+        en += w in _EN_MARKERS
+    return pt > en and pt > 0
+
+
+def stem_pt(word: str) -> str:
+    """A light Portuguese stem of an (accent-folded, lower-case) word: plural, verb and adverb endings, final vowel."""
+    w = word
+    if len(w) <= 3 or not w.isalpha():
+        return w
+    for a, b in (("coes", "cao"), ("oes", "ao"), ("aes", "ao"), ("ais", "al"), ("eis", "el"), ("ns", "m")):
+        if w.endswith(a) and len(w) - len(a) >= 3:
+            w = w[: -len(a)] + b
+            break
+    else:
+        if w.endswith("s") and not w.endswith(("ss", "us", "is")) and len(w) > 4:
+            w = w[:-1]
+    for suf in _PT_SUFFIXES:
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            w = w[: -len(suf)]
+            break
+    if len(w) > 3 and w[-1] in "aeo":
+        w = w[:-1]
+    return w
+
+
+def _stem_words(text: str) -> str:
+    return _WORDS.sub(lambda m: stem_pt(_fold(m.group(0))), text)
+
+
 def words_text(text: str | None) -> str:
-    """`text` as the word index takes it: runs of CJK characters as their overlapping 2-character pieces."""
+    """`text` as the word index takes it: runs of CJK characters as their overlapping 2-character pieces, and the words
+    of a Portuguese text as their light stems. Deterministic, as the index deletes by writing the same text again."""
     if not text:
         return ""
-    return _CJK_RUN.sub(lambda m: " " + " ".join(_bigrams(m.group(0))) + " ", text)
+    out = _CJK_RUN.sub(lambda m: " " + " ".join(_bigrams(m.group(0))) + " ", text)
+    if is_portuguese(text):
+        out = _stem_words(out)
+    return out
 
 
 # Words that make a question a question, left out of a word query (they'd match nearly every message): English,
@@ -104,31 +162,36 @@ _FOLDED_STOPWORDS = frozenset(_fold(w) for w in STOPWORDS)
 
 
 def word_terms(text: str, *, stopwords: bool = True) -> list[str]:
-    """The word index's terms in a typed word or phrase: its words (question filler and single letters left out), an
-    identifier with joiners (src/auth.py, foo_bar) also as one phrase, and CJK runs as 2-character pieces."""
+    """The word index's terms in a typed word or phrase: its words (question filler and single letters left out; an
+    identifier with joiners, src/auth.py or reef-coder, as its parts), and CJK runs as 2-character pieces. An
+    identifier is not also sent as a phrase: its parts would then count twice in bm25, and a project name in a question
+    outranked what the question asked about (picked on the tuning split, see search.EXCHANGE_WEIGHT)."""
     out: list[str] = []
     for w in _WORD.findall(text):
         if _CJK_RUN.fullmatch(w):
             out += [b for b in _bigrams(w) if not stopwords or b not in STOPWORDS]
             continue
         parts = [p for p in _LATIN.findall(w) if len(p) > 1 or p.isdigit()]
-        if len(parts) > 1:
-            out.append(" ".join(parts))  # a phrase: the parts in this order
         out += [p for p in parts if not stopwords or _fold(p) not in _FOLDED_STOPWORDS]
     return out
 
 
-def words_terms_of(groups: list[dict]) -> list[str]:
+def words_terms_of(groups: list[dict]) -> list[tuple[str, ...]]:
     """The word index's terms of a query, each once (word_terms; a glossary name as one phrase), as the index reads
-    them. A query of nothing but question filler keeps it."""
-    names: list[str] = []
+    them, each as its alternative forms. A query of nothing but question filler keeps it."""
+    pt = is_portuguese(" ".join(g["text"] for g in groups))
+    names: list[tuple[str, ...]] = []
     for stopwords in (True, False):
-        seen: dict[str, str] = {}
+        seen: dict[str, tuple[str, ...]] = {}
         for g in groups:
             for n in (g["names"] if g.get("term") else word_terms(g["text"], stopwords=stopwords)):
                 n = " ".join(words_text(n).split())
                 if n:
-                    seen.setdefault(_fold(n), n)
+                    forms = (n,)
+                    if pt:
+                        st = " ".join(_stem_words(n).split())
+                        forms = (n,) if st == n else (n, st)
+                    seen.setdefault(_fold(n), forms)
         names = list(seen.values())[:WORD_TERMS]
         if names:
             break
@@ -139,4 +202,8 @@ def words_query(groups: list[dict], *, every: bool = False) -> str | None:
     """A safe FTS5 query on the word index: any of the query's terms (words_terms_of), or with `every` all of them.
     Every term is quoted, so FTS5 syntax in a query is just text; None when nothing is left."""
     names = words_terms_of(groups)
-    return (" AND " if every else " OR ").join(_quote(n) for n in names) if names else None
+    if not names:
+        return None
+    if every:
+        return " AND ".join(_quote(f[0]) if len(f) == 1 else "(" + " OR ".join(map(_quote, f)) + ")" for f in names)
+    return " OR ".join(_quote(x) for f in names for x in f)

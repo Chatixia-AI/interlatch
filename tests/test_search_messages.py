@@ -145,7 +145,7 @@ def test_words_text_cuts_cjk_runs_into_bigrams_and_leaves_words_to_the_tokenizer
 
 def test_word_terms_drop_question_filler_keep_identifiers_and_two_letter_words():
     assert word_terms("How did the redirect loop happen with the cookie?") == ["redirect", "loop", "happen", "cookie"]
-    assert word_terms("fix src/auth/session.py") == ["fix", "src auth session py", "src", "auth", "session", "py"]
+    assert word_terms("fix src/auth/session.py") == ["fix", "src", "auth", "session", "py"]  # parts, not also a phrase
     assert word_terms("登录") == ["登录"] and word_terms("什么缓存") == ["么缓", "缓存"]  # 什么: filler
     assert word_terms("Qual é a configuração do CI?") == ["configuração", "CI"]
     groups = [{"text": w, "names": [w], "term": None} for w in ["what", "is", "it"]]
@@ -208,9 +208,12 @@ def test_a_piece_of_a_word_falls_back_to_the_trigram_index(archive):
 
 
 def test_the_word_index_follows_inserts_deletes_and_edits(archive):
+    from interlatch.storage.sqlite import index_pending_words
+
     conn, _ = archive
 
     def found(q):
+        index_pending_words(conn)
         return {r[0] for r in conn.execute("SELECT rowid FROM events_words_fts WHERE events_words_fts MATCH ?", (q,))}
 
     rowid = conn.execute("SELECT id FROM events WHERE session_id = ? AND seq = 3", (LOGIN,)).fetchone()[0]
@@ -221,7 +224,151 @@ def test_the_word_index_follows_inserts_deletes_and_edits(archive):
     assert rowid not in found("nothing")
     conn.execute("DELETE FROM events WHERE session_id = ?", (CACHE,))
     assert not found("缓存")
-    conn.execute("INSERT INTO events_words_fts(events_words_fts) VALUES ('integrity-check')")
+    assert conn.execute("SELECT COUNT(*) FROM events_words_pending").fetchone()[0] == 0
+    assert _vocab(conn) == _vocab_rebuilt(conn)
+
+
+def _vocab(conn) -> dict:
+    """The word index's terms and how many events have each (fts5vocab), to compare two indexes exactly."""
+    conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS temp.words_vocab USING fts5vocab(main, 'events_words_fts', 'row')")
+    return {r[0]: r[1] for r in conn.execute("SELECT term, doc FROM temp.words_vocab")}
+
+
+def _vocab_rebuilt(conn) -> dict:
+    """_vocab of the word index rebuilt from scratch (the upgrade step), in a copy of the archive."""
+    import sqlite3
+
+    from interlatch.storage.migrations import index_event_words
+
+    copy = sqlite3.connect(":memory:")
+    conn.commit()
+    conn.backup(copy)
+    index_event_words(copy)
+    return _vocab(copy)
+
+
+def _plain(cfg):
+    """A connection like the sqlite3 shell's, or an older Interlatch's: no interlatch function registered, no schema
+    work, nothing of storage.sqlite.connect."""
+    import sqlite3
+
+    return sqlite3.connect(cfg.db_path, timeout=10)
+
+
+def test_plain_sqlite3_can_write_events_and_interlatch_indexes_them_later(archive):
+    from interlatch.storage.sqlite import connect
+
+    conn, cfg = archive
+    plain = _plain(cfg)
+    plain.execute("INSERT INTO events(session_id, agent_id, seq, ts, role, kind, searchable, text) "
+                  "VALUES (?, '', 6, '2026-12-01T10:00:06Z', 'user', 'prompt', 1, 'the flamingo deploy broke staging')",
+                  (LOGIN,))
+    plain.execute("UPDATE events SET text = 'cookie domain from the platypus config' WHERE session_id = ? AND seq = 5",
+                  (LOGIN,))
+    plain.execute("DELETE FROM events WHERE session_id = ?", (CACHE,))  # what an older Interlatch's forget does
+    plain.commit()
+    plain.close()
+    assert conn.execute("SELECT COUNT(*) FROM events_words_pending").fetchone()[0] > 0
+    hits = search_messages(conn, "flamingo staging")  # a long-lived connection catches up as it searches
+    assert hits and hits[0]["seq"] == 6 and hits[0]["match"] == "all"
+    assert search_messages(conn, "platypus")[0]["seq"] == 5
+    assert not [h for h in search_messages(conn, "缓存") if h["session_id"] == CACHE]
+    fresh = connect(cfg.db_path)  # and so does opening the archive
+    assert fresh.execute("SELECT COUNT(*) FROM events_words_pending").fetchone()[0] == 0
+    assert _vocab(fresh) == _vocab_rebuilt(fresh)
+    fresh.close()
+
+
+def test_writes_from_an_older_client_are_indexed_when_interlatch_opens_the_archive(archive):
+    """An older Interlatch (schema 25) on an archive Interlatch has upgraded: it leaves the schema alone, has no
+    interlatch function, and inserts, re-ingests and forgets sessions with plain SQL."""
+    from interlatch.storage.sqlite import connect
+
+    conn, cfg = archive
+    conn.close()
+    old = _plain(cfg)
+    assert old.execute("PRAGMA user_version").fetchone()[0] >= 26
+    old.execute("DELETE FROM events WHERE session_id = ?", (LOGIN,))  # re-ingest: out, then back in, edited
+    old.executemany("INSERT INTO events(session_id, agent_id, seq, ts, role, kind, searchable, text) "
+                    "VALUES (?, '', ?, '2026-12-01T10:00:00Z', 'user', ?, ?, ?)",
+                    [(LOGIN, 0, "prompt", 1, "Why does the login page keep redirecting to the walrus?"),
+                     (LOGIN, 1, "tool_result", 0, "not searchable: never indexed"),
+                     (LOGIN, 2, "text", 1, "The walrus cookie is set on the wrong domain.")])
+    old.execute("UPDATE events SET searchable = 1 WHERE session_id = ? AND seq = 1", (LOGIN,))
+    old.execute("UPDATE events SET text = 'grown' WHERE session_id = ? AND seq = 1", (LOGIN,))
+    old.commit()
+    old.close()
+    new = connect(cfg.db_path)
+    try:
+        assert new.execute("SELECT COUNT(*) FROM events_words_pending").fetchone()[0] == 0
+        assert _vocab(new) == _vocab_rebuilt(new)
+        walrus = search_messages(new, "walrus")
+        assert [(h["seq"], h["prompt"]["seq"]) for h in walrus] == [(2, 0)]  # the prompt shows with its reply
+        assert not [h for h in search_messages(new, "redirecting cookie session.py") if h["seq"] == 3]  # the old text
+        new.execute("INSERT INTO events_words_fts(events_words_fts) VALUES ('integrity-check')")
+    finally:
+        new.close()
+
+
+def test_a_read_only_connection_leaves_the_queue_to_the_next_writable_one(archive):
+    from interlatch.storage.sqlite import connect, index_pending_words
+
+    conn, cfg = archive
+    plain = _plain(cfg)
+    plain.execute("INSERT INTO events(session_id, agent_id, seq, ts, role, kind, searchable, text) "
+                  "VALUES (?, '', 9, '2026-12-01T10:00:09Z', 'user', 'prompt', 1, 'axolotl')", (LOGIN,))
+    plain.commit()
+    plain.close()
+    ro = connect(cfg.db_path, readonly=True)
+    assert index_pending_words(ro) == 0 and not ro.in_transaction
+    assert ro.execute("SELECT COUNT(*) FROM events_words_pending").fetchone()[0] == 1
+    ro.close()
+    assert index_pending_words(conn) == 1 and search_messages(conn, "axolotl")[0]["seq"] == 9
+
+
+@pytest.mark.skipif(not __import__("shutil").which("sqlite3"), reason="no sqlite3 shell")
+def test_the_sqlite3_shell_can_write_to_an_upgraded_archive(archive):
+    import subprocess
+
+    conn, cfg = archive
+    conn.commit()
+    sql = ("INSERT INTO events(session_id, agent_id, seq, ts, role, kind, searchable, text) VALUES "
+           f"('{LOGIN}', '', 7, '2026-12-01T10:00:07Z', 'user', 'prompt', 1, 'quokka'); "
+           f"UPDATE events SET text = 'quokka too' WHERE session_id = '{LOGIN}' AND seq = 4; "
+           f"DELETE FROM events WHERE session_id = '{CACHE}';")
+    done = subprocess.run(["sqlite3", str(cfg.db_path), sql], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert {h["seq"] for h in search_messages(conn, "quokka") if h["match"] == "all"} == {7, 4}
+    assert not [h for h in search_messages(conn, "缓存") if h["session_id"] == CACHE]
+
+
+def test_portuguese_text_is_stemmed_so_other_forms_of_a_word_match(env):
+    from interlatch.ingestion.persistence import store_parsed
+    from interlatch.storage.fts import is_portuguese, stem_pt
+    from interlatch.storage.sqlite import connect
+
+    assert is_portuguese("Por que o painel não mostrava todos os modos?")
+    assert not is_portuguese("Why does the panel not show every mode?") and not is_portuguese("")
+    assert stem_pt("mostrava") == stem_pt("mostrando") == "mostr" and stem_pt("arquivos") == stem_pt("arquivo")
+    assert stem_pt("opcoes") == stem_pt("opcao")
+    assert words_text("Corrigido: o painel está mostrando as opções") == "corrig: o painel est mostr as opca"
+    assert words_text("Fixed: the panel showing the options") == "Fixed: the panel showing the options"
+    cfg = env["cfg"]
+    conn = connect(cfg.db_path)
+    ps = _session("dddd4444-0000-0000-0000-000000000004", [
+        ("user", "prompt", "No painel só aparecem 3 modos, deviam aparecer todos"),
+        ("assistant", "text", "Corrigido: o painel está mostrando as cinco opções de execução agora."),
+        ("assistant", "text", "The panel now lists every execution option."),
+    ])
+    store_parsed(conn, cfg, ps, claude_dir=Path(env["home"]), project_dir=None, transcript_path=Path(env["home"], ps.id),
+                 archive_path=Path(env["home"], ps.id), files_sig="test", agent="claude")
+    conn.commit()
+    groups = query_groups(conn, "por que o painel não mostrava as opções?")
+    assert words_query(groups, every=True) == '"painel" AND "nao" AND ("mostrava" OR "mostr") AND ("opções" OR "opca")'
+    hits = search_messages(conn, "por que o painel mostrava as opções de execução?")
+    assert hits[0]["seq"] == 1 and hits[0]["match"] == "all"  # "mostrando", "opções": the same stems
+    assert 2 in {h["seq"] for h in search_messages(conn, "o painel lista as opções de execution?")}  # English too
+    conn.close()
 
 
 def test_an_older_archive_gets_its_transcripts_into_the_word_index(archive):

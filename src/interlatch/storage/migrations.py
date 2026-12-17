@@ -153,10 +153,16 @@ def scrub_analyses(conn: sqlite3.Connection) -> dict:
 
 
 def index_event_words(conn: sqlite3.Connection) -> None:
-    """Schema 26: put the transcripts an archive already has into the word index (events_words_fts); new events go in
-    by trigger. Needs interlatch_words (storage/sqlite.connect registers it)."""
-    conn.execute("INSERT INTO events_words_fts(events_words_fts) VALUES ('delete-all')")
-    conn.execute("INSERT INTO events_words_fts(rowid, text) SELECT id, interlatch_words(text) FROM events WHERE searchable = 1")
+    """Schema 26: put the transcripts an archive already has into the word index (events_words_fts); later changes
+    go in from events_words_pending (storage/sqlite.index_pending_words)."""
+    from .fts import words_text
+
+    conn.execute("DELETE FROM main.events_words_pending")
+    conn.execute("INSERT INTO main.events_words_fts(events_words_fts) VALUES ('delete-all')")
+    cur = conn.execute("SELECT id, text FROM main.events WHERE searchable = 1")
+    while batch := cur.fetchmany(2000):
+        conn.executemany("INSERT INTO main.events_words_fts(rowid, text) VALUES (?, ?)",
+                         [(i, words_text(t)) for i, t in batch])
 
 
 # The data changes an upgrade makes, in the order they were introduced. A new one goes here, under its own

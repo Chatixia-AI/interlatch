@@ -330,6 +330,9 @@ def search_messages(conn: sqlite3.Connection, query: str, *, project: str | None
     if not any(g["names"] for g in groups):
         return []
     from ..storage.fts import STOPWORDS, any_word_terms, word_terms
+    from ..storage.sqlite import index_pending_words
+
+    index_pending_words(conn)  # what an older Interlatch or plain sqlite3 wrote since (a long-lived MCP connection)
 
     # what is highlighted: glossary names, and the words looked up (question filler, and words under 3 letters, would
     # light up everywhere), CJK as the pieces the indexes look up
