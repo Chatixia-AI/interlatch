@@ -16,6 +16,7 @@
 | `interlatch synthesize [--project P] [--global] [--all]` | ナレッジベースを再構築 |
 | `interlatch export [--full]` | Markdown 保管庫を書き直す |
 | `interlatch export <id>… [--format md\|json\|raw] [--out PATH]` | セッションを書き出す：1 件なら 1 ファイル、複数なら .zip（`raw` は元のトランスクリプト） |
+| `interlatch export --all [-p project] [--since WHEN] [--agent NAME] [--raw] [--out PATH]` | すべてのセッションと教訓を、仕様を公開した形式の .zip 1 つに書き出す。既存のファイルは上書きしない（[アーカイブを持ち出す](export.md)） |
 | `interlatch glossary [term] [-p project] [--rebuild --all] [--themes]` | あなたの語彙：社内名称、略語、業務用語と、その定義と使われ方。`--themes` で大きいカテゴリをマップ用のテーマに分けます |
 | `interlatch systems [NAME] [--links] [--evidence] [--json]` | [システムマップ](dashboard.md#システムマップ)：すべてのプロジェクトをシステムとして、フォルダーごとに実行先とあわせて表示。NAME で 1 つのシステムのパーツ、つながり、根拠（`--evidence`：コマンド例つき） |
 | `interlatch review [2026-W39\|current]` | 分析モデルが書く週次の振り返り（週が終わるたびに自動作成） |

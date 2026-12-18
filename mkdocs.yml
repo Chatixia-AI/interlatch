@@ -76,6 +76,7 @@ nav:
       - A hub in Docker: docker.md
       - Joining your team's hub: join-a-hub.md
       - Several hubs on one computer: profiles.md
+      - Taking your archive with you: export.md
       - A copy in Postgres: postgres.md
   - Reference:
       - What gets recorded and how analysis works: analysis.md
@@ -98,6 +99,7 @@ nav:
       - Docker でハブを動かす: ja/docker.md
       - チームのハブに参加する: ja/join-a-hub.md
       - 1 台のコンピューターで複数のハブ: ja/profiles.md
+      - アーカイブを持ち出す: ja/export.md
       - Postgres へのコピー: ja/postgres.md
       - 記録される内容と分析の仕組み: ja/analysis.md
       - 設定: ja/configuration.md
