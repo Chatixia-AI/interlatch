@@ -16,6 +16,7 @@
 | `interlatch synthesize [--project P] [--global] [--all]` | Rebuild knowledge bases |
 | `interlatch export [--full]` | Rewrite the Markdown vault |
 | `interlatch export <id>… [--format md\|json\|raw] [--out PATH]` | Export sessions: one file, or a .zip of several (`raw`: the original transcript) |
+| `interlatch export --all [-p project] [--since WHEN] [--agent NAME] [--raw] [--out PATH]` | Every session and lesson as one .zip in a documented format; never replaces an existing file ([Taking your archive with you](export.md)) |
 | `interlatch glossary [term] [-p project] [--rebuild --all] [--themes]` | Your vocabulary: internal names, acronyms, domain terms with definitions and usage; `--themes` groups big categories into themes for the Map |
 | `interlatch systems [NAME] [--links] [--evidence] [--json]` | The [Systems map](dashboard.md#systems-map): every project as a system, grouped by folder, with what it runs on; NAME for one system's parts, connections and evidence (`--evidence`: with example commands) |
 | `interlatch review [2026-W39\|current]` | Weekly engineering review written by the analysis model (automatic for each completed week) |
