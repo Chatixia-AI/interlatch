@@ -76,6 +76,7 @@ nav:
       - A hub in Docker: docker.md
       - Joining your team's hub: join-a-hub.md
       - Several hubs on one computer: profiles.md
+      - Taking your archive with you: export.md
       - A copy in Postgres: postgres.md
       - Traces in Langfuse or LangSmith: traces.md
   - Reference:
@@ -99,6 +100,7 @@ nav:
       - Docker でハブを動かす: ja/docker.md
       - チームのハブに参加する: ja/join-a-hub.md
       - 1 台のコンピューターで複数のハブ: ja/profiles.md
+      - アーカイブを持ち出す: ja/export.md
       - Postgres へのコピー: ja/postgres.md
       - Langfuse や LangSmith へのトレース: ja/traces.md
       - 記録される内容と分析の仕組み: ja/analysis.md

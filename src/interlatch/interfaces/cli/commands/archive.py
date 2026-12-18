@@ -202,7 +202,21 @@ def cmd_export(args) -> int:
         if args.sessions:
             print("--lessons exports a project's lessons, not sessions: leave out the session ids", file=sys.stderr)
             return 2
+        if args.all:
+            print("--lessons and --all are separate exports: use one of them", file=sys.stderr)
+            return 2
         return _export_lessons(cfg, args)
+    archive_only = [flag for flag, on in (("-p/--project", args.project), ("--since", args.since),
+                                          ("--agent", args.agent), ("--raw", args.raw)) if on]
+    if args.all:
+        if args.sessions or args.format or args.full:
+            print("--all exports every session; it takes no session ids, --format or --full", file=sys.stderr)
+            return 2
+        return _export_archive(cfg, args)
+    if archive_only:
+        also = " (-p/--project also works with --lessons)" if args.project else ""
+        print(f"{', '.join(archive_only)} only work with --all{also}", file=sys.stderr)
+        return 2
     if args.sessions:
         return _export_sessions(cfg, args)
     if args.out:
@@ -229,7 +243,7 @@ def _export_sessions(cfg, args) -> int:
             return 2
         ids.append(sid)
     try:
-        name, _, data = export_sessions(conn, ids, args.format)
+        name, _, data = export_sessions(conn, ids, args.format or "md")
     except ExportError as exc:
         print(exc, file=sys.stderr)
         return 1
@@ -274,6 +288,33 @@ def _export_lessons(cfg, args) -> int:
         except LessonExportError as exc:
             print(exc, file=sys.stderr)
             return 1
+    return 0
+
+
+def _export_archive(cfg, args) -> int:
+    """`interlatch export --all`: the archive, or part of it, as one .zip in the documented format (docs/export.md)."""
+    from pathlib import Path
+
+    from ...exports.archive import ArchiveError, Filters, default_name, write_archive
+
+    since = None
+    if args.since:
+        since = _since(args.since)
+        if since is None:
+            print(f"--since {args.since!r} is not a date (2026-12-01) or an age (7d, 12h, 2w)", file=sys.stderr)
+            return 2
+    out = Path(args.out or ".").expanduser()
+    dest = out / default_name() if out.is_dir() else out
+    filters = Filters(project=args.project, since=since, agent=args.agent, raw=args.raw)
+    conn = open_archive(cfg)
+    try:
+        manifest = write_archive(conn, cfg, filters, dest)
+    except ArchiveError as exc:
+        print(exc, file=sys.stderr)
+        return 2
+    c = manifest["counts"]
+    raw = f", {c['raw_transcripts']:,} original transcripts" if args.raw else ""
+    print(f"wrote {dest}: {c['sessions']:,} sessions, {c['lessons']:,} lessons{raw} ({dest.stat().st_size:,} bytes)")
     return 0
 
 
@@ -338,23 +379,31 @@ def add_stats(sub) -> None:
 
 
 def add_export(sub) -> None:
-    s = sub.add_parser("export", help="write the Markdown (Obsidian) vault, or export sessions as files")
+    s = sub.add_parser("export", help="write the Markdown (Obsidian) vault, export sessions as files, or the whole "
+                       "archive as one .zip (--all)")
     s.add_argument("sessions", nargs="*", help="session ids or prefixes: export these (one file, or a .zip of several)")
-    s.add_argument("--format", choices=["md", "json", "raw"], default="md",
-                   help="with sessions: md (overview + conversation), json (every event) or raw (the original transcript)")
-    s.add_argument("--out", help="the vault folder; with sessions, a file or folder to write the export to")
+    s.add_argument("--format", choices=["md", "json", "raw"],
+                   help="with sessions: md (overview + conversation, the default), json (every event) or raw (the "
+                   "original transcript)")
+    s.add_argument("--out", help="the vault folder; with sessions, a file or folder to write the export to; with --all, "
+                   "the .zip or the folder for it (an existing file is never replaced)")
     s.add_argument("--full", action="store_true", help="rewrite every note")
     s.add_argument("--lessons", choices=["agents", "skill"],
                    help="instead: a project's trusted lessons as AGENTS.md (one line each) or an Agent Skill "
                         "(<out>/<project>-lessons/SKILL.md); --out is the folder (default: here)")
     s.add_argument("-p", "--project", help="with --lessons: a project path or name, or global (default: the project "
-                                           "this folder belongs to)")
+                                           "this folder belongs to); with --all: only this project (its name or folder)")
     s.add_argument("-n", "--limit", type=int, help="with --lessons: at most this many lessons (default 40 for "
                                                    "agents, 300 for skill)")
     s.add_argument("--dry-run", action="store_true", help="with --lessons: print the file instead of writing it")
     s.add_argument("--push", choices=["context-hub"],
                    help="with --lessons: also push the file to LangSmith's Context Hub (needs the langsmith CLI, "
                         "logged in); each push is a new commit")
+    s.add_argument("--all", action="store_true",
+                   help="every session and lesson as one .zip: manifest.json, a JSON file per session, lessons.jsonl")
+    s.add_argument("--since", help="with --all: sessions started since, e.g. 2026-12-01, 30d, 2w")
+    s.add_argument("--agent", help="with --all: only this agent's sessions and lessons (claude, codex, copilot, ...)")
+    s.add_argument("--raw", action="store_true", help="with --all: add each session's original transcript")
     s.set_defaults(fn=cmd_export)
 
 
