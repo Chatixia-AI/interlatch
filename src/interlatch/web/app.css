@@ -998,6 +998,8 @@ table.agents-table tr.on td { background: var(--accent-wash); }
 table.agents-table tr.on td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 table.agents-table tr.row-link:focus-visible { outline: none; }
 table.agents-table tr.row-link:focus-visible td { background: var(--accent-wash); }
+/* under it: which agents picked up which agents' sessions (handoffLine) */
+.handoff-line { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--border); }
 table.agents-table td.num { min-width: 76px; }
 /* the inline bar under a number: the column's largest fills the cell. It grows leftward from the cell's right edge,
    where the numbers align, so a short bar sits under its number; square at that edge, rounded at the value */

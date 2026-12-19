@@ -3105,4 +3105,12 @@ window.INTERLATCH_JA = {
   "{n} warning in its log": "ログに警告 {n} 件",
   "{n} warnings in its log": "ログに警告 {n} 件",
   "Muse keeps its chats on a VM of your own and has no data export: the browser extension saves what the muse.ai page holds, the main chat's latest 40 messages and each side chat you open, one session per chat per day. Keep a muse.ai tab open now and then, or messages from while it was closed (on WhatsApp, say) can be missed.": "Muse はチャットをあなた専用の VM に保存し、データのエクスポートもありません。ブラウザ拡張は muse.ai のページが保持している内容（メインチャットの最新 40 件のメッセージと、開いたサイドチャット）を、チャットごと・日ごとに 1 セッションとして保存します。muse.ai のタブをときどき開いてください。閉じている間（WhatsApp など）のメッセージは取りこぼすことがあります。",
+  "{agent} opened {n} {from} session": "{agent} が {from} のセッションを {n} 件開きました",
+  "{agent} opened {n} {from} sessions": "{agent} が {from} のセッションを {n} 件開きました",
+  "({n} lesson)": "（教訓 {n} 件）",
+  "({n} lessons)": "（教訓 {n} 件）",
+  "Handoffs": "引き継ぎ",
+  "A session by one agent opened another agent's session through Interlatch's tools: work one agent did, picked up by another. `interlatch handoffs` lists them.": "あるエージェントのセッションが、Interlatch のツールで別のエージェントのセッションを開いた回数です。あるエージェントの仕事を、別のエージェントが引き継いだことを示します。一覧は `interlatch handoffs` で表示できます。",
+  "Later sessions that opened this one through Interlatch's tools": "このセッションを Interlatch のツールで開いた、後のセッション",
+  "Opened later by": "このセッションを開いたセッション",
 };

@@ -116,8 +116,15 @@ def overview(ctx: Context, q: dict, limited: bool = False) -> dict:
         kq += " AND k.project_path = ?"
         kqp.append(project)
     knowledge = [knowledge_item(ctx, dict(r)) for r in c.execute(kq + " ORDER BY k.id DESC LIMIT 8", kqp)]
+    handoffs = None
+    if not limited:  # worked out from transcripts, which someone limited to projects never sees
+        from ....knowledge.handoffs import report as handoff_report
+
+        got = handoff_report(c, since=since, project=project)
+        handoffs = {k: got[k] for k in ("routes", "total", "same_agent", "readers")}
     return {
-        "days": days, "project": project, "agent": agent, "agents": agents, "totals": totals, "previous": prev, "daily": daily_list,
+        "days": days, "project": project, "agent": agent, "agents": agents, "handoffs": handoffs, "totals": totals,
+        "previous": prev, "daily": daily_list,
         "calendar": calendar, "hours": hours, "models": models, "tools": tools, "projects": projects,
         "outcomes": outcomes, "work_types": sorted(work_types.items(), key=lambda x: -x[1]),
         "recent": recent, "knowledge": knowledge, "status": status_small(ctx, limited=limited),

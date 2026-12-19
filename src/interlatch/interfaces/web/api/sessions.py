@@ -146,6 +146,9 @@ def session(ctx: Context, sid: str) -> dict | None:
     from ....projects.systems import CHAT_SOURCES
 
     s["link"] = link_of(ctx.conn, real) if row and row["source"] in CHAT_SOURCES else None  # a web chat's project
+    from ....knowledge.handoffs import used_by
+
+    s["used_by"] = used_by(ctx.conn, real)  # later sessions that opened this one through Interlatch
     s["agents"] = [{"agent_id": "", "label": tr("Main thread")}] + [
         {"agent_id": a["agent_id"], "label": f"{a.get('agent_type') or 'agent'}: {a.get('description') or a['agent_id']}"}
         for a in s["subagents"]]

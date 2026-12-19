@@ -29,6 +29,9 @@ def test_every_agent_with_its_totals_and_what_it_records(synced):
     _session(conn, CHAT, "chatgpt", days_ago=2, n_prompts=4, active_s=50_000)
     _session(conn, OLD, "codex", days_ago=200, n_prompts=3, active_s=600, n_tool_calls=9, n_tool_errors=1,
              input_tokens=1000, output_tokens=200, est_cost_usd=0.5)
+    # a recent Claude Code session of its own: the synced fixture transcripts carry a fixed date that ages out of 90 days
+    _session(conn, "c1a0de00-0000-4000-8000-000000000003", "claude", days_ago=1, n_prompts=2, active_s=300,
+             n_tool_calls=4, input_tokens=500, output_tokens=50, est_cost_usd=0.1)
     conn.execute("INSERT INTO knowledge(session_id, project_path, project_name, kind, title, body, scope, source, "
                  "fingerprint, created_at, updated_at, status) VALUES (?, ?, 'agents-card', 'gotcha', 't', 'b', "
                  "'project', 'analysis', 'f', ?, ?, 'active')", (CHAT, PROJECT, to_iso(utcnow()), to_iso(utcnow())))

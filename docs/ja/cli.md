@@ -23,6 +23,7 @@
 | `interlatch import <zip> [--analyze] [--screen]` | claude.ai または ChatGPT のデータエクスポート（.zip、展開したフォルダー、`conversations.json`）からチャットを取り込み（繰り返し可）。`--screen` で取り込み後すぐに選別します。[ソース](sources.md)を参照 |
 | `interlatch screen [--source chatgpt\|claude-ai] [--sample N] [--dry-run] [--redo]` | 取り込んだチャットを、各チャットの冒頭だけを読んで「分析する価値あり」「たぶん」「価値なし」に分けます（[取り込んだチャットの選別](sources.md#取り込んだチャットの選別)） |
 | `interlatch screen --list analyze\|maybe\|skip [--json]` / `--queue [--maybe]` | 選別結果ごとにチャットと理由を表示。分析する価値ありのチャット（`--maybe` で「たぶん」も）を背景の分析待ちに入れます |
+| `interlatch handoffs [--days N] [-p project] [--limit N] [--json]` | 引き継ぎ：あるエージェントのセッションが Interlatch で別のエージェントのセッションを開いたもの。エージェントの組み合わせごとに、開いたセッションの教訓の数と一緒に表示（[エージェント間の引き継ぎ](dashboard.md#エージェント間の引き継ぎ)） |
 | `interlatch friction [-p project] [--days N] [--json] [--noise]` | うまくいかないこと：セッションで繰り返す失敗の原因（セッション数、プロジェクト数、最後に見た日、まだ起きているか、推移）と、失敗の多いツール。`--noise` で想定内の失敗も表示（[提案](suggestions.md#うまくいかないこと)） |
 | `interlatch suggest [-p project] [--all] [--json]` | 確認待ちの修正案：指示ファイルの行、設定の変更、セットアップ手順。適用するまで何も書き込みません（[提案](suggestions.md)） |
 | `interlatch suggest show\|apply\|dismiss\|done\|undo ID… [--yes] [--reason R]` | 差分を表示、適用（`--yes` がなければ確認し、ファイルをバックアップ）、二度と提案しない、実行したセットアップ手順を完了にする、適用したものを取り消す |
