@@ -166,15 +166,22 @@ def _fold(word: str) -> str:
 _FOLDED_STOPWORDS = frozenset(_fold(w) for w in STOPWORDS)
 
 
+# A katakana word (a loanword: プレースホルダー, ランディングページ), which Japanese writes as one run of katakana.
+_KATAKANA_WORD = re.compile("[\u30a1-\u30fa\u30fc]{3,}")
+
+
 def word_terms(text: str, *, stopwords: bool = True) -> list[str]:
     """The word index's terms in a typed word or phrase: its words (question filler and single letters left out; an
     identifier with joiners, src/auth.py or reef-coder, as its parts), and CJK runs as 2-character pieces. An
     identifier is not also sent as a phrase: its parts would then count twice in bm25, and a project name in a question
-    outranked what the question asked about (picked on the tuning split, see search.EXCHANGE_WEIGHT)."""
+    outranked what the question asked about (picked on the tuning split, see search.EXCHANGE_WEIGHT). A katakana word
+    of 3+ characters is, after its pieces: words_terms_of looks it up as the phrase of its pieces, so a message with the
+    whole word ranks above one that only shares some of its pieces (it counts KANA_WEIGHT, as its pieces do)."""
     out: list[str] = []
     for w in _WORD.findall(text):
         if _CJK_RUN.fullmatch(w):
             out += [b for b in _bigrams(w) if not stopwords or b not in STOPWORDS]
+            out += _KATAKANA_WORD.findall(w)
             continue
         parts = [p for p in _LATIN.findall(w) if len(p) > 1 or p.isdigit()]
         out += [p for p in parts if not stopwords or _fold(p) not in _FOLDED_STOPWORDS]

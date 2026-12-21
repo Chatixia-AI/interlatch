@@ -160,7 +160,7 @@ def test_latin_and_digit_words_stop_at_japanese_text():
     # \\w matches kana and kanji, so a word that starts with a letter or digit used to run on into the Japanese after it
     assert word_terms("md2pdfで変換したい") == ["md2pdf", "で変", "変換", "換し", "した", "たい"]
     assert word_terms("1週間前に話した") == ["1", "週間", "間前", "前に", "に話", "話し", "した"]
-    assert word_terms("3月にリリース") == ["3", "月に", "にリ", "リリ", "リー", "ース"]
+    assert word_terms("3月にリリース") == ["3", "月に", "にリ", "リリ", "リー", "ース", "リリース"]
     assert word_terms("v0.31です。") == ["v0", "31", "です"] and word_terms("３月に") == ["３", "月に"]  # fullwidth too
     assert any_word_terms("md2pdfで変換") == ["md2pdf", "で変換"] and any_word_terms("3月にリリース")[0] == "月にリ"
     # what has no Japanese in it is unchanged
@@ -185,8 +185,9 @@ def test_japanese_pieces_with_kana_count_less_than_words_and_kanji(env):
     # English and Chinese have no kana: one query, as before
     assert words_queries(groups("redirect loop")) == [(1.0, '"redirect" OR "loop"')]
     assert words_queries(groups("用户登录接口")) == [(1.0, words_query(groups("用户登录接口")))]
-    # nothing but kana is kept, as one query
-    assert words_queries(groups("コンシューマ")) == [(0.5, '"コン" OR "ンシ" OR "シュ" OR "ュー" OR "ーマ"')]
+    # nothing but kana is kept, as one query (with the katakana word as one phrase: see the test below)
+    assert words_queries(groups("コンシューマ")) == [(0.5, '"コン" OR "ンシ" OR "シュ" OR "ュー" OR "ーマ" OR '
+                                                         '"コン ンシ シュ ュー ーマ"')]
 
     cfg = env["cfg"]
     conn = connect(cfg.db_path)
@@ -210,6 +211,44 @@ def test_japanese_pieces_with_kana_count_less_than_words_and_kanji(env):
         assert search_messages(conn, question)[0]["seq"] == 5
     finally:
         F.KANA_WEIGHT = old
+    conn.close()
+
+
+def test_a_katakana_word_is_also_looked_up_whole(env):
+    import re
+
+    import interlatch.storage.fts as F
+    from interlatch.ingestion.persistence import store_parsed
+    from interlatch.storage.sqlite import connect
+
+    question = "プレースホルダーの件は？"
+    assert word_terms(question) == ["プレ", "レー", "ース", "スホ", "ホル", "ルダ", "ダー", "ーの", "の件", "件は",
+                                    "プレースホルダー"]
+    assert word_terms("プレースホルダー名の置き換え")[-1] == "プレースホルダー"  # the katakana part of a longer run
+    assert word_terms("ログ・アウト") == ["ログ", "グ・", "・ア", "アウ", "ウト", "アウト"]  # 3+ characters; ・ ends a word
+    groups = [{"text": question, "names": [question], "term": None}]
+    assert '"プレ レー ース スホ ホル ルダ ダー"' in words_queries(groups)[-1][1]  # as a phrase, weighted as kana
+
+    cfg = env["cfg"]
+    conn = connect(cfg.db_path)
+    ps = _session("eeee5555-0000-0000-0000-000000000005", [
+        ("user", "prompt", "例を書いて"),
+        ("assistant", "text", "プレースホルダー。"),
+        ("user", "prompt", "天気はどう"),
+        ("assistant", "text", "晴れです。"),
+        ("user", "prompt", "README を直して"),
+        ("assistant", "text", "プレース、ホルダー、スホ。"),  # the same pieces, never the word
+    ])
+    store_parsed(conn, cfg, ps, claude_dir=Path(env["home"]), project_dir=None, transcript_path=Path(env["home"], ps.id),
+                 archive_path=Path(env["home"], ps.id), files_sig="test", agent="claude")
+    conn.commit()
+    assert search_messages(conn, question)[0]["seq"] == 1
+    old = F._KATAKANA_WORD
+    try:
+        F._KATAKANA_WORD = re.compile("(?!)")  # pieces only: a tie, the later message first
+        assert search_messages(conn, question)[0]["seq"] == 5
+    finally:
+        F._KATAKANA_WORD = old
     conn.close()
 
 
