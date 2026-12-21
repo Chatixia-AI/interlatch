@@ -1,0 +1,19 @@
+{
+  "name": "interlatch",
+  "version": "0.1.0",
+  "description": "Shared memory for your coding agents: records every Claude Code session on your computer and lets Claude search past sessions and the lessons learned in them over MCP. Installs the interlatch command with uv.",
+  "author": {
+    "name": "Chatixia-AI"
+  },
+  "homepage": "https://interlatch.com",
+  "repository": "https://github.com/Chatixia-AI/interlatch",
+  "license": "MIT",
+  "keywords": [
+    "memory",
+    "sessions",
+    "recall",
+    "mcp",
+    "knowledge",
+    "transcripts"
+  ]
+}

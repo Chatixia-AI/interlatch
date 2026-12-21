@@ -42,6 +42,8 @@ def hook_main(event: str) -> int:
         return 0
     payload = _read_payload()
     try:
+        if _plugin_defers(event):
+            return 0
         if event in ("session-end", "stop", "pre-compact"):
             return _on_session_end(payload, ended=event == "session-end")
         if event == "session-start":
@@ -49,6 +51,23 @@ def hook_main(event: str) -> int:
     except Exception as exc:  # pragma: no cover - defensive
         print(f"interlatch hook {event} failed: {exc}", file=sys.stderr)
     return 0
+
+
+def _plugin_defers(event: str) -> bool:
+    """Run by the Claude Code plugin while settings.json still has the hooks `interlatch install` wrote: those record
+    this session, so the plugin's do nothing. At session start the old hooks and MCP entry go to `interlatch plugin
+    adopt`, which removes them, so later sessions run only the plugin's (runtime/plugin.py)."""
+    from .plugin import CLAUDE_CODE, legacy_setup, via_plugin
+
+    if via_plugin() != CLAUDE_CODE:
+        return False
+    from ..core.config import interlatch_home, load_config
+
+    home = interlatch_home()
+    found = legacy_setup(load_config(home, create=False))
+    if event == "session-start" and (found["hooks"] or found["mcp"]):
+        spawn_detached([*self_command(), "plugin", "adopt", "--quiet"], home / "logs" / "hooks.log")
+    return found["hooks"]
 
 
 def _on_session_end(payload: dict, *, ended: bool) -> int:
@@ -72,7 +91,12 @@ def _on_session_end(payload: dict, *, ended: bool) -> int:
 def _on_session_start(payload: dict) -> int:
     from ..core.config import load_config
 
+    from .plugin import via_plugin
+
     cfg = load_config(create=False)
+    if via_plugin() and not cfg.db_path.exists():  # the plugin's first session: archive the past ones, for recall
+        spawn_detached([*self_command(), "sync", "--quiet"], cfg.home / "logs" / "hooks.log")
+        return 0
     if not cfg.inject_session_start or not cfg.db_path.exists():
         return 0
     cwd = payload.get("cwd") or os.getcwd()

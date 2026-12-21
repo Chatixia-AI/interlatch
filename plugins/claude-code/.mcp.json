@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "interlatch": {
+      "command": "sh",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/interlatch-plugin", "mcp"]
+    }
+  }
+}

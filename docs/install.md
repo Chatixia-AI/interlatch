@@ -131,6 +131,65 @@ To use the desktop app from a command-line install, add the `app` extra and run 
 too). If you switch to the app for good, `interlatch uninstall` first and let the app connect Claude Code, so the
 launchd agents do not run alongside it (harmless, but redundant).
 
+## The Claude Code plugin
+
+If you use Claude Code, you can install Interlatch as a plugin instead of running the commands above (macOS and
+Linux; it needs [uv](https://docs.astral.sh/uv/)). In Claude Code:
+
+```text
+/plugin marketplace add Chatixia-AI/interlatch
+/plugin install interlatch@interlatch
+```
+
+Or from a terminal: `claude plugin marketplace add Chatixia-AI/interlatch`, then
+`claude plugin install interlatch@interlatch`.
+
+What it does:
+
+- **Installs the command.** The first session after installing runs `uv tool install interlatch` in the background
+  (logged in `~/.interlatch/logs/plugin-install.log`). Until that is done the plugin runs Interlatch through `uvx`.
+  If uv is missing, Claude tells you how to install it.
+- **Imports your past Claude Code sessions** on that first session, so Claude can search them right away.
+- **Records each session as it ends**, as the `SessionEnd` hook above does, and **gives Claude the MCP tools**
+  (`resume`, `search_sessions`, `get_transcript`, `search_knowledge`, ...).
+
+What it leaves to you, because each needs your choice:
+
+- **Lessons.** Extracting fixes, gotchas and decisions uses a model, which costs money or plan usage. Nothing is
+  analyzed until you run `interlatch install` and choose what analyzes sessions.
+- **The dashboard and the 15-minute background sync**, the other agents (Codex, Copilot, Bob, Antigravity,
+  OpenCode) and knowledge injection: `interlatch install` sets these up too. Ask Claude to "set up Interlatch" and
+  the plugin's setup skill walks through it.
+
+**The plugin and `interlatch install` never both run Claude Code's hooks.** With the plugin enabled,
+`interlatch install` and `interlatch connect claude` leave the hooks and MCP server to the plugin. If you
+installed Interlatch the other way first, the plugin's first session removes the hooks and MCP entry
+`interlatch install` wrote (backing up `settings.json`), and until then the plugin's own hooks do nothing.
+`interlatch plugin` shows which way is set up, and `interlatch plugin adopt` hands over at once.
+
+To stop using the plugin, uninstall it (`/plugin uninstall interlatch@interlatch`) and run `interlatch install` to
+put the hooks and MCP server back; your archive stays as it is. On Windows, use the commands above.
+
+## The Codex plugin
+
+Codex has a plugin too (macOS and Linux, needs uv):
+
+```bash
+codex plugin marketplace add Chatixia-AI/interlatch
+codex plugin add interlatch@interlatch
+```
+
+It gives Codex Interlatch's MCP tools, and each time Codex starts it, Interlatch records Codex and imports the
+sessions since the last time in the background. It installs the `interlatch` command the same way the Claude Code
+plugin does. It has no hooks: Codex keeps plugins with lifecycle hooks out of its plugin directory and asks you to
+trust each one, so sessions are picked up when the next one starts, or every 15 minutes once you run
+`interlatch install` (which, as for Claude Code, leaves Codex's MCP server to the plugin and removes the one it
+registered before).
+
+Codex starts a plugin's MCP server in the plugin's own folder, not your project's, so the server tells Codex to pass
+the project to the tools that take one. On a computer with several hubs ([Named profiles](profiles.md)), the server
+can't tell which hub your folder belongs to and shows nothing; use `interlatch connect codex` there instead.
+
 ## Windows
 
 On Windows 10 and 11 Interlatch is the command-line install; there is no desktop app. In PowerShell:

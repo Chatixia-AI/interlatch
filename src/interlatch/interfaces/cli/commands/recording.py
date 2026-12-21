@@ -33,8 +33,13 @@ def cmd_ingest_session(args) -> int:
         sync(cfg, conn, only=path, ended=args.ended)
     else:
         sync(cfg, conn)
+    from ....runtime.plugin import via_plugin
+    from ....storage.kv import kv_get
+
+    # A plugin-only setup records, but analyzes only once `interlatch install` has asked which engine to pay with
+    set_up = not via_plugin() or bool(kv_get(conn, "installed_at"))
     conn.close()
-    if args.work:
+    if args.work and set_up:
         from ....application.workflows import run_worker
         from ...exports.vault import export_markdown
 

@@ -91,6 +91,11 @@ macOS、Windows または Linux と、セッションを分析するものが必
    ログイン時から Interlatch を動かすかを尋ねます。Apple シリコンの Mac（macOS 13 以降）ではアプリも使えます。
    [最新リリース](https://github.com/Chatixia-AI/interlatch/releases/latest)からダウンロードして **Connect** を選びます。
    Windows と Linux は手順が少し増えます：[Windows](docs/ja/install.md#windows)、[Linux](docs/ja/install.md#linux)。
+   Claude Code か Codex を使っているなら、プラグインとして入れることもできます（macOS と Linux。[uv](https://docs.astral.sh/uv/)
+   が必要）：Claude Code では `/plugin install interlatch --marketplace Chatixia-AI/interlatch`、Codex では
+   `codex plugin marketplace add Chatixia-AI/interlatch` と `codex plugin add interlatch@interlatch`。セッションの記録と
+   エージェントからの検索はすぐに使えます。教訓とダッシュボードは、あとで `interlatch install` を実行すると使えます
+   （[Claude Code プラグイン](docs/ja/install.md#claude-code-プラグイン)、[Codex プラグイン](docs/ja/install.md#codex-プラグイン)）。
 
 2. **いつも通りエージェントを使う。** 各セッションは終了時に記録され、バックグラウンドで分析されます。
 

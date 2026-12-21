@@ -1,0 +1,22 @@
+{
+  "name": "interlatch",
+  "version": "0.1.0",
+  "description": "Shared memory for your coding agents: lets Codex search your past sessions (Codex, Claude Code and more) and the lessons learned in them. Installs the interlatch command with uv.",
+  "author": { "name": "Chatixia-AI", "url": "https://interlatch.com" },
+  "homepage": "https://interlatch.com",
+  "repository": "https://github.com/Chatixia-AI/interlatch",
+  "license": "MIT",
+  "keywords": ["memory", "sessions", "recall", "mcp", "knowledge", "transcripts"],
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "Interlatch",
+    "shortDescription": "Search your past coding-agent sessions and lessons",
+    "longDescription": "Interlatch keeps a local archive of your coding-agent sessions (Codex, Claude Code, Copilot, Bob, Antigravity, OpenCode) and the lessons learned in them. This plugin records your Codex sessions and gives Codex the tools to search them: where the last session left off, how something was solved before, why a decision was made. Everything stays on your computer.",
+    "developerName": "Chatixia-AI",
+    "category": "Coding",
+    "capabilities": ["Read"],
+    "websiteURL": "https://interlatch.com",
+    "defaultPrompt": ["Where did we leave off in this project?"]
+  }
+}
