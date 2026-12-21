@@ -5,7 +5,10 @@ active job as a castle whose towers light only with ranks shown at gates; its mo
 from __future__ import annotations
 
 import json
+import socket
+import time
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import pytest
 
@@ -150,6 +153,26 @@ def test_a_hub_person_has_no_job_goal(team, catalog, monkeypatch):  # noqa: F811
     status, r = _http(url, "/api/party/job", {"action": "add", "text": JD}, _as(s["Bob"]))
     assert status == 403 and "own computer" in r["error"]
     assert kv_get(conn, jobs.JOBS_KEY) is None
+
+
+def test_too_long_is_said_even_when_the_body_arrives_slowly(hubweb, catalog):  # noqa: F811
+    """A browser still sending a too-long description when the hub decides gets the 413 and its message, not a reset
+    connection: the hub reads the body it refuses (up to a cap) before it answers and hangs up."""
+    _joined(hubweb["cfg"], board=False)
+    body = json.dumps({"action": "add", "text": "x" * 200_000}).encode()
+    u = urlparse(hubweb["url"])
+    with socket.create_connection((u.hostname, u.port), timeout=10) as s:
+        s.sendall(f"POST /api/party/job HTTP/1.1\r\nHost: {u.netloc}\r\nContent-Type: application/json\r\n"
+                  f"X-Interlatch: 1\r\nContent-Length: {len(body)}\r\n\r\n".encode())
+        time.sleep(0.3)  # a hub that answers without reading has answered and hung up by now
+        for i in range(0, len(body), 16_384):
+            s.sendall(body[i:i + 16_384])
+            time.sleep(0.005)
+        got = b""
+        while chunk := s.recv(65536):
+            got += chunk
+    head, _, rest = got.partition(b"\r\n\r\n")
+    assert head.split(b"\r\n")[0].split()[1] == b"413" and "make it shorter" in json.loads(rest)["error"]
 
 
 def test_a_long_job_description_gets_through_and_too_long_says_so(hubweb, catalog, monkeypatch):  # noqa: F811
