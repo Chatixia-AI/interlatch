@@ -9,7 +9,7 @@ import pytest
 from interlatch.application.search import query_groups, search_messages
 from interlatch.core.sessions import Event, ParsedSession
 from interlatch.interfaces.mcp import Tools
-from interlatch.storage.fts import any_word_terms, fts_query, word_terms, words_query, words_text
+from interlatch.storage.fts import any_word_terms, fts_query, word_terms, words_queries, words_query, words_text
 
 LOGIN, CACHE = "aaaa1111-0000-0000-0000-000000000001", "bbbb2222-0000-0000-0000-000000000002"
 
@@ -169,6 +169,48 @@ def test_latin_and_digit_words_stop_at_japanese_text():
     assert any_word_terms("foo.bar、path/xを見て") == ["foo.bar", "path/x", "を見て"]  # Japanese punctuation ends an identifier
     # the index side was never glued: words_text spaces CJK runs out before the tokenizer sees them
     assert words_text("md2pdfで変換") == "md2pdf で変 変換 "
+
+
+def test_japanese_pieces_with_kana_count_less_than_words_and_kanji(env):
+    import interlatch.storage.fts as F
+    from interlatch.ingestion.persistence import store_parsed
+    from interlatch.storage.sqlite import connect
+
+    def groups(q):
+        return [{"text": w, "names": [w], "term": None} for w in q.split()]
+
+    # a Japanese query is split by weight: words and kanji pieces count fully, pieces with kana in them half
+    assert words_queries(groups("Kafkaを常駐させる")) == [(1.0, '"Kafka" OR "常駐"'),
+                                                         (0.5, '"を常" OR "駐さ" OR "させ" OR "せる"')]
+    # English and Chinese have no kana: one query, as before
+    assert words_queries(groups("redirect loop")) == [(1.0, '"redirect" OR "loop"')]
+    assert words_queries(groups("用户登录接口")) == [(1.0, words_query(groups("用户登录接口")))]
+    # nothing but kana is kept, as one query
+    assert words_queries(groups("コンシューマ")) == [(0.5, '"コン" OR "ンシ" OR "シュ" OR "ュー" OR "ーマ"')]
+
+    cfg = env["cfg"]
+    conn = connect(cfg.db_path)
+    ps = _session("dddd4444-0000-0000-0000-000000000004", [
+        ("user", "prompt", "例を書いて"),
+        ("assistant", "text", "常駐するKafkaの設定です"),
+        ("user", "prompt", "天気はどう"),
+        ("assistant", "text", "晴れです。"),
+        ("user", "prompt", "README を直して"),
+        ("assistant", "text", "コンシューマのことです"),
+    ])
+    store_parsed(conn, cfg, ps, claude_dir=Path(env["home"]), project_dir=None, transcript_path=Path(env["home"], ps.id),
+                 archive_path=Path(env["home"], ps.id), files_sig="test", agent="claude")
+    conn.commit()
+    question = "Kafkaを常駐させるコンシューマの設定は？"
+    # the message with Kafka, 常駐 and 設定 first, not the one that only shares the pieces of one katakana word
+    assert search_messages(conn, question)[0]["seq"] == 1
+    old = F.KANA_WEIGHT
+    try:
+        F.KANA_WEIGHT = 1.0  # every piece counting alike, the katakana word's five pieces won
+        assert search_messages(conn, question)[0]["seq"] == 5
+    finally:
+        F.KANA_WEIGHT = old
+    conn.close()
 
 
 def test_a_two_character_chinese_word_is_found(archive):

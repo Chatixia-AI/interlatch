@@ -203,6 +203,30 @@ def words_terms_of(groups: list[dict]) -> list[tuple[str, ...]]:
     return names
 
 
+# A Japanese query cut into 2-character pieces is mostly pieces with kana in them: particles and verb endings ("した",
+# "のフ", "ルを") and the many overlapping pieces of one katakana word ("ランディングページ" is eight). They match far
+# more loosely than a word or a kanji piece, so in bm25 they count this much as those do (any_word's ranking:
+# words_queries). Picked from .3 to .6 (all within a point) on a fixed half of the Japanese questions; Chinese, with
+# no kana, and every other language are untouched.
+KANA_WEIGHT = 0.5
+_KANA = re.compile("[\u3040-\u30ff]")
+
+
+def term_weight(term: str) -> float:
+    """How much a word-index term counts in a query's bm25: KANA_WEIGHT for a piece with kana in it, else 1."""
+    return KANA_WEIGHT if _KANA.search(term) else 1.0
+
+
+def words_queries(groups: list[dict]) -> list[tuple[float, str]]:
+    """words_query (any term) split by term_weight: (weight, FTS5 query) per weight. bm25 is a sum over the query's
+    terms, so a message's score is the sum of each query's bm25 times its weight. [] when nothing is left."""
+    by: dict[float, list[str]] = {}
+    for f in words_terms_of(groups):
+        for x in f:
+            by.setdefault(term_weight(x), []).append(x)
+    return [(w, " OR ".join(_quote(x) for x in xs)) for w, xs in sorted(by.items(), reverse=True)]
+
+
 def words_query(groups: list[dict], *, every: bool = False) -> str | None:
     """A safe FTS5 query on the word index: any of the query's terms (words_terms_of), or with `every` all of them.
     Every term is quoted, so FTS5 syntax in a query is just text; None when nothing is left."""

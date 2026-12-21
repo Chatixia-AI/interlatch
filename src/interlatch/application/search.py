@@ -262,13 +262,20 @@ def _ranked_by_exchange(conn: sqlite3.Connection, groups: list[dict], *, project
     message, the prompt or reply before it and the one after; for a prompt, the agent message it answers and the reply
     to it). So "yes, do that" ranks on what it agreed to. Messages with every word come first ("all"), then those with
     any ("any"), then those only their exchange matches ("exchange"). [] when the word index finds nothing."""
-    from ..storage.fts import words_query, words_terms_of
+    from ..storage.fts import words_queries, words_query, words_terms_of
 
     n_terms = len(words_terms_of(groups))
     if not n_terms:
         return []
-    anyq, allq = words_query(groups), words_query(groups, every=True)
-    scored = dict(_word_matches(conn, anyq, project=project, agent=agent, limit=WORD_SCORED))  # best first
+    queries, allq = words_queries(groups), words_query(groups, every=True)
+    if len(queries) == 1:  # one weight: scaling every score alike leaves the order as it is
+        scored = dict(_word_matches(conn, queries[0][1], project=project, agent=agent, limit=WORD_SCORED))  # best first
+    else:  # kana pieces count less (storage.fts.term_weight): bm25 sums over terms, so add each weight's share
+        total: dict[int, float] = {}
+        for w, q in queries:
+            for i, s in _word_matches(conn, q, project=project, agent=agent, limit=WORD_SCORED):
+                total[i] = total.get(i, 0.0) + w * s
+        scored = dict(sorted(total.items(), key=lambda x: -x[1])[:WORD_SCORED])
     if not scored:
         return []
     pool = list(scored)[:max(limit, 1) * WORD_POOL]
@@ -317,10 +324,11 @@ def search_messages(conn: sqlite3.Connection, query: str, *, project: str | None
                     limit: int = 8, glossary: bool = False) -> list[dict]:
     """The transcript messages that best match the query, best first, each with the exchange around it.
 
-    Ranked on the word index (events_words_fts: words stemmed, Chinese/Japanese as 2-character pieces) by FTS5 bm25,
-    each message with the turns either side of it counting EXCHANGE_WEIGHT as much (_ranked_by_exchange): messages
-    with every word first, then any word, then those only their exchange matches. When the word index finds nothing
-    (a piece of a word, an archive not yet indexed), the trigram index's matches instead: every word, then any word.
+    Ranked on the word index (events_words_fts: words stemmed, Chinese/Japanese as 2-character pieces) by FTS5 bm25
+    (Japanese pieces with kana in them counting storage.fts.KANA_WEIGHT as much), each message with the turns either
+    side of it counting EXCHANGE_WEIGHT as much (_ranked_by_exchange): messages with every word first, then any word,
+    then those only their exchange matches. When the word index finds nothing (a piece of a word, an archive not yet
+    indexed), the trigram index's matches instead: every word, then any word.
     Each hit: session_id, title, project_name, started_at, outcome, agent, seq, agent_id, kind, tool_name, `match`
     ("all", "any" or "exchange"), `text` (a window of the message around the match), `offset` (where get_transcript
     opens on it; with `include_tools` for a tool call or result; None in a subagent's transcript), and `prompt` /
