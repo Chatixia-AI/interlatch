@@ -1544,7 +1544,7 @@ async function activityView(params, own = false) {
     tiles,
     waitBox,
     sgBox,
-    data.agents.length ? h("div", { class: "section-gap" }, agentsCard(data.agents, { agent, project, period: days === "all" ? t("All time") : t("Last {n} days", { n: days }), pick: (a) => update({ agent: a }) })) : null,
+    data.agents.length ? h("div", { class: "section-gap" }, agentsCard(data.agents, { agent, project, handoffs: data.handoffs, period: days === "all" ? t("All time") : t("Last {n} days", { n: days }), pick: (a) => update({ agent: a }) })) : null,
     h("div", { class: "grid cols-main section-gap" }, dailyCard, outcomesCard),
     h("div", { class: "grid cols-2 section-gap" }, cal, hours),
     h("div", { class: "grid cols-3 section-gap" }, projCard, toolCard, modelCard),
@@ -1567,7 +1567,7 @@ function chatState(f) {
 // Home's Agents card: each agent's status and the period's numbers, whichever agent Home shows. A dash where the
 // agent records no such thing at all (a chat export has no tokens); a click on a row filters Home to that agent.
 // The status comes from Sources' checks, which are slower than the numbers, so it fills in after the page.
-function agentsCard(rows, { agent, project, period, pick }) {
+function agentsCard(rows, { agent, project, handoffs, period, pick }) {
   const status = !limited(), cols = status ? 9 : 8;
   const dash = (x) => h("span", { class: "muted", title: t("{agent} sessions don't record this", { agent: agentName(x.agent) }) }, "—");
   const zero = (v, f) => (v ? f(v) : h("span", { class: "muted" }, "0"));
@@ -1616,7 +1616,8 @@ function agentsCard(rows, { agent, project, period, pick }) {
         th(t("Sessions")), th(t("Active")), th(t("Prompts")), th(t("Tool calls")), th(t("Lines")),
         th(t("Tokens"), t("Input + output + cache read + cache write")), th(t("Est. cost"), t("API list-price equivalent; subscriptions are billed differently. Newer GPT models are estimated at GPT-5 rates.")),
         th(t("Knowledge")))),
-      tbody)));
+      tbody)),
+    handoffLine(handoffs, agent));
   if (!status) return card;
   const badge = (a, [cls, text]) => h("a", { href: `#/sources?open=${encodeURIComponent(a)}`, class: "badge-link", title: t("Open in Sources") }, stateBadge(cls, text));
   Promise.all([api("/api/connectors"), api("/api/imports")]).then(([sources, imports]) => {
@@ -1638,6 +1639,23 @@ function agentsCard(rows, { agent, project, period, pick }) {
     }
   }).catch(() => {});
   return card;
+}
+
+// Under Home's Agents card: when a session by one agent opened another agent's session through Interlatch
+// (knowledge/handoffs.py), one route per pair of agents. With an agent picked, only the routes it is part of.
+function handoffLine(handoffs, agent) {
+  const routes = (handoffs?.routes || []).filter((r) => !agent || r.agent === agent || r.from_agent === agent);
+  if (!routes.length) return null;
+  const route = (r) => h("span", { class: "handoff-route" },
+    tn(r.sessions_read, "{agent} opened {n} {from} session", "{agent} opened {n} {from} sessions",
+      { agent: agentShort(r.agent), from: agentShort(r.from_agent), n: fmtNum(r.sessions_read) }),
+    // Japanese puts no space before its full-width bracket
+    r.lessons ? h("span", { class: "muted" }, LANG === "ja" ? "" : " ", tn(r.lessons, "({n} lesson)", "({n} lessons)", { n: fmtNum(r.lessons) })) : null);
+  const shown = routes.slice(0, 4);
+  return h("p", { class: "handoff-line", title: t("A session by one agent opened another agent's session through Interlatch's tools: work one agent did, picked up by another. `interlatch handoffs` lists them.") },
+    h("b", null, t("Handoffs")), " ",
+    shown.flatMap((r, i) => (i ? [h("span", { class: "muted", "aria-hidden": "true" }, " · "), route(r)] : [route(r)])),
+    routes.length > shown.length ? h("span", { class: "muted" }, " · ", t("and {n} more", { n: routes.length - shown.length })) : null);
 }
 
 function groupMcp(tools) {
@@ -2191,6 +2209,11 @@ route(/^\/session\/([\w-]+)$/, async (params, id) => {
   if (sx.subagents.length) extras.push(h("div", { class: "subhead" }, t("Subagents")), h("div", { class: "table-scroll" }, h("table", { class: "table-view" },
     h("tbody", null, sx.subagents.map((a) => h("tr", null, h("td", null, h("b", null, a.agent_type || "agent"), " ", a.description || a.agent_id),
       h("td", { class: "num" }, tn(a.n_tool_calls, "{n} tool", "{n} tools")), h("td", { class: "num" }, fmtCost(a.est_cost_usd))))))));
+  if (sx.used_by?.length) extras.push(h("div", { class: "subhead", title: t("Later sessions that opened this one through Interlatch's tools") }, t("Opened later by")),
+    h("ul", { class: "bullets used-by" }, sx.used_by.slice(0, 12).map((u) => h("li", null,
+      h("b", null, agentName(u.agent)), " ", h("a", { href: `#/session/${encodeURIComponent(u.session)}` }, u.title || u.session.slice(0, 8)),
+      h("span", { class: "muted" }, ` · ${fmtDT(u.ts)}`)))),
+    sx.used_by.length > 12 ? h("div", { class: "muted" }, t("and {n} more", { n: sx.used_by.length - 12 })) : null);
   const made = sx.outputs || [];
   const madeCard = made.length ? artifactsCard(made, { hint: tn(made.length, "{n} made in this session", "{n} made in this session", { n: fmtNum(made.length) }),
     project: false, session: false, compact: true }) : null;

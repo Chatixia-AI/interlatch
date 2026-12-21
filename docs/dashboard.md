@@ -262,6 +262,22 @@ a link to its suggestions. Click a cause for examples and fixes. Below are the t
 card for expected failures (tests failing in a dev loop, provider outages), collapsed. See
 [Suggestions and What goes wrong](suggestions.md).
 
+## Handoffs between agents
+
+A handoff is a session by one agent opening another agent's session through Interlatch's tools: Claude Code reading
+what Codex worked out yesterday, say. Under Home's **Agents** table, a **Handoffs** line counts them for the period
+and project Home shows, one route per pair of agents ("Claude opened 3 Codex sessions (12 lessons)"; with an agent
+picked, only the routes it is part of). A session's **Details** list, under **Opened later by**, the later sessions
+that opened it, the same agent's included. `interlatch handoffs [--days N] [-p project] [--json]` lists them with the
+session each one opened.
+
+What counts is an explicit lookup: a `get_session` or `get_transcript` call, from any agent, whose session id matches
+exactly one recorded session that started before it. Not counted: lessons an agent read in search results
+(`search_knowledge`, `project_knowledge`, `resume`), because the archive keeps only the start of each result and it
+doesn't say which session a lesson came from; failed lookups; a session opening itself; an id that matches no
+session or several. Lookups of the same agent's own sessions are counted apart. It is worked out from the transcripts
+on this computer each time, so it is not shown to someone limited to projects on a hub.
+
 ## Artifacts
 
 **Artifacts** (the box in the rail) lists what your agents made: documents, HTML pages, diagrams, decks, spreadsheets,

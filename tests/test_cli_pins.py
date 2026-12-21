@@ -37,6 +37,7 @@ EXPECTED_COMMANDS = {
     "review": [],
     "suggest": ["suggestions"],
     "friction": [],
+    "handoffs": [],
     "forget": [],
     "sources": ["connectors"],
     "connect": [],

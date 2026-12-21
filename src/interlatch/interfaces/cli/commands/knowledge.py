@@ -517,6 +517,46 @@ def cmd_friction(args) -> int:
     return 0
 
 
+def cmd_handoffs(args) -> int:
+    from datetime import timedelta
+
+    from rich import box
+    from rich.table import Table
+
+    from ....core.agents import short_name
+    from ....core.util import to_iso, utcnow
+    from ....knowledge.handoffs import report, route_text
+
+    cfg = load_cfg()
+    conn = open_archive(cfg)
+    since = to_iso(utcnow() - timedelta(days=args.days)) if args.days else None
+    got = report(conn, since=since, project=_project_arg(conn, args.project))
+    if args.json:
+        print(json.dumps(got, ensure_ascii=False, indent=1, default=str))
+        return 0
+    console = new_console()
+    window = f" in the last {args.days} days" if args.days else ""
+    if not got["total"]:
+        print(f"no handoffs{window}: no session opened another agent's session through Interlatch")
+        if got["same_agent"]:
+            print(f"({got['same_agent']} lookup{'s' if got['same_agent'] != 1 else ''} of the same agent's earlier sessions)")
+        return 0
+    for route in got["routes"]:
+        console.print(escape_markup(route_text(route)))
+    t = Table(header_style="bold", title=f"Handoffs{window}", title_justify="left", box=box.SIMPLE_HEAD, pad_edge=False)
+    for col in ("when", "by", "opened", "session", "lessons"):
+        t.add_column(col, justify="right" if col == "lessons" else "left", no_wrap=col != "session", overflow="ellipsis")
+    for h in got["handoffs"][:args.limit]:
+        t.add_row((h["ts"] or "")[:10], short_name(h["agent"]), short_name(h["target_agent"]),
+                  escape_markup(f"{h['target'][:8]}  {h['target_title'] or ''}"), str(h["lessons"] or ""))
+    console.print(t)
+    more = got["total"] - min(got["total"], args.limit)
+    print(f"{got['total']} handoff{'s' if got['total'] != 1 else ''} by {got['readers']} session"
+          f"{'s' if got['readers'] != 1 else ''}" + (f", {more} not shown (--limit)" if more else "")
+          + (f"; {got['same_agent']} more lookups of the same agent's own sessions" if got["same_agent"] else ""))
+    return 0
+
+
 def cmd_context(args) -> int:
     import os
 
@@ -619,6 +659,15 @@ def add_friction(sub) -> None:
     s.add_argument("--json", action="store_true")
     s.add_argument("--noise", action="store_true", help="also show failures that are expected (test runs, read-only checks, provider hiccups)")
     s.set_defaults(fn=cmd_friction)
+
+
+def add_handoffs(sub) -> None:
+    s = sub.add_parser("handoffs", help="when one agent opened another agent's session through Interlatch (cross-agent reuse)")
+    s.add_argument("-p", "--project", help="only lookups made from this project (path or name)")
+    s.add_argument("--days", type=int, help="only the last N days")
+    s.add_argument("--limit", type=int, default=20, help="most handoffs to list (default 20)")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_handoffs)
 
 
 def add_context(sub) -> None:
