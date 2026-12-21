@@ -3,6 +3,37 @@
 <!-- Don't add lines here: a pull request puts its line in a new file in changelog.d/ (see changelog.d/README.md),
      and each release moves the files it took into a dated section below. -->
 
+## 0.32.0 (2026-12-21)
+
+- **New contact addresses:** privacy questions go to privacy@chatixia.ai ([Data and privacy](docs/privacy.md)), and
+  security reports that can't use GitHub's private reporting go to hello@chatixia.ai ([SECURITY.md](SECURITY.md)).
+- **Claude Code and Codex plugins:** install Interlatch from inside your agent instead:
+  `/plugin install interlatch --marketplace Chatixia-AI/interlatch` in Claude Code, or
+  `codex plugin marketplace add Chatixia-AI/interlatch` and `codex plugin add interlatch@interlatch` in Codex. The
+  plugin installs the `interlatch` command with uv, imports your past sessions and gives the agent the recall tools
+  right away; lessons start once you run `interlatch install` and choose what analyzes sessions. A plugin and
+  `interlatch install` never both run: whichever comes second hands over to the plugin
+  ([The Claude Code plugin](docs/install.md#the-claude-code-plugin), [The Codex plugin](docs/install.md#the-codex-plugin)).
+- **Lessons as AGENTS.md or a skill:** `interlatch export --lessons agents` writes a project's trusted lessons to an
+  `AGENTS.md`, one line each, and `--lessons skill` writes them, in full, as an Agent Skill (`SKILL.md`) that Claude
+  Code and other agents load when it applies. It never overwrites a file you wrote. Add `--push context-hub` to send
+  it to LangSmith's Context Hub as well ([Export lessons as a file](docs/suggestions.md#export-lessons-as-a-file)).
+- **Handoffs between agents:** Interlatch now shows when one agent picked up another agent's work, from the explicit
+  session lookups agents make through its MCP server. Home's **Agents** card has a **Handoffs** line ("Claude opened 3
+  Codex sessions (12 lessons)"), a session's **Details** list the later sessions that opened it, and
+  `interlatch handoffs` lists them ([Handoffs between agents](docs/dashboard.md#handoffs-between-agents)).
+- **Sessions as traces in Langfuse or LangSmith:** set `[traces] to = "langfuse"` (or `"langsmith"`, or `"otlp"` for
+  any OpenTelemetry collector) and every background run sends each finished session as a trace: a span per turn with
+  its model, tokens and cost, and a span per tool call. No prompts or replies go unless you set
+  `include = "everything"`. `interlatch traces test` checks the connection
+  ([Traces in Langfuse or LangSmith](docs/traces.md)).
+- **Take your archive with you:** `interlatch export --all` writes every session and lesson to one `.zip` in a
+  documented format (a manifest, a JSON file per session, `lessons.jsonl` with the sessions each lesson came from),
+  filtered by project, agent or date if you like, with the original transcripts on request
+  ([Taking your archive with you](docs/export.md)).
+- **A too-long job description says so:** pasting one far past the limit on the Party page now shows "make it
+  shorter" every time, instead of sometimes a network error.
+
 ## 0.31.0 (2026-12-17)
 
 - **Clearer MCP tools:** every tool of the [MCP server](docs/mcp.md) now says what it returns and when to use it rather
