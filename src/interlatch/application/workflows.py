@@ -1,6 +1,6 @@
 """A worker run, start to finish and in this order: analyze the sessions waiting, synthesize knowledge bases,
-glossaries, themes and the weekly review, export Markdown, rebuild suggestions, then send the hub what was learned
-and bring the mirror up to date."""
+glossaries, themes and the weekly review, export Markdown, rebuild suggestions, then send the hub what was learned,
+bring the mirror up to date and send sessions as traces."""
 
 from __future__ import annotations
 
@@ -72,6 +72,10 @@ def run_worker(cfg: Config, *, session_ids: list[str] | None = None, max_analyse
         from ..storage.mirror import sync as mirror_sync
 
         report.mirrored = mirror_sync(cfg).summary()  # never raises; a missed write is caught up by the next run
+    if cfg.traces_to and not session_ids:  # sessions as traces in Langfuse, LangSmith or an OTLP collector
+        from ..sharing.traces import sync as traces_sync
+
+        report.traced = traces_sync(cfg).summary()  # never raises; what wasn't sent goes next run
     _storage(cfg, report, session_ids)
     log.info("worker: %s", report.summary())
     return report
