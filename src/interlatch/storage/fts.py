@@ -10,8 +10,13 @@ import re
 # Scripts written without spaces between words: a run of them is one "word" to str.split, so with `any_word` it is
 # cut into the 3-character windows the trigram index can look up.
 _CJK = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff"
-# A word: a run of those scripts, or letters and digits with the joiners identifiers use inside (foo.py, a/b, x-y, C#).
-_WORD = re.compile(f"[{_CJK}]+|[^\\W_{_CJK}][\\w\\-.#/]*\\w|[^\\W_{_CJK}]")
+# Characters a Latin/digit word stops at: those scripts, CJK punctuation and marks (、。「」々〇), and fullwidth and
+# halfwidth forms (３, ｱ). Python's \\w matches all of them, so without this "md2pdfで変換" or "3月に" was one word.
+_NOT_LATIN = _CJK + "\u3000-\u303f\uff00-\uffef"
+# A word: a run of those scripts, letters and digits with the joiners identifiers use inside (foo.py, a/b, x-y, C#),
+# or a run of the other word characters left over (fullwidth ３ or ＡＢＣ, halfwidth ｶﾅ, 々), on their own.
+_WORD = re.compile(f"[{_CJK}]+|[^\\W_{_NOT_LATIN}](?:[^\\W{_NOT_LATIN}]|[\\-.#/])*[^\\W{_NOT_LATIN}]"
+                   f"|[^\\W_{_NOT_LATIN}]|[^\\W_{_CJK}]+")
 ANY_WORD_TERMS = 64  # the most terms an any-word query is sent with, so a pasted page can't make an enormous query
 
 

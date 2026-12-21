@@ -156,6 +156,21 @@ def test_word_terms_drop_question_filler_keep_identifiers_and_two_letter_words()
     assert words_query([term]) == '"单点 点登 登录" OR "SSO"'  # a glossary name is one phrase
 
 
+def test_latin_and_digit_words_stop_at_japanese_text():
+    # \\w matches kana and kanji, so a word that starts with a letter or digit used to run on into the Japanese after it
+    assert word_terms("md2pdfで変換したい") == ["md2pdf", "で変", "変換", "換し", "した", "たい"]
+    assert word_terms("1週間前に話した") == ["1", "週間", "間前", "前に", "に話", "話し", "した"]
+    assert word_terms("3月にリリース") == ["3", "月に", "にリ", "リリ", "リー", "ース"]
+    assert word_terms("v0.31です。") == ["v0", "31", "です"] and word_terms("３月に") == ["３", "月に"]  # fullwidth too
+    assert any_word_terms("md2pdfで変換") == ["md2pdf", "で変換"] and any_word_terms("3月にリリース")[0] == "月にリ"
+    # what has no Japanese in it is unchanged
+    assert word_terms("How did the redirect loop happen with the cookie?") == ["redirect", "loop", "happen", "cookie"]
+    assert any_word_terms("foo.bar a-b c# path/x v0.31 snake_case") == ["foo.bar", "a-b", "path/x", "v0.31", "snake_case"]
+    assert any_word_terms("foo.bar、path/xを見て") == ["foo.bar", "path/x", "を見て"]  # Japanese punctuation ends an identifier
+    # the index side was never glued: words_text spaces CJK runs out before the tokenizer sees them
+    assert words_text("md2pdfで変換") == "md2pdf で変 変換 "
+
+
 def test_a_two_character_chinese_word_is_found(archive):
     conn, _ = archive
     hits = search_messages(conn, "缓存")  # too short for the trigram index
