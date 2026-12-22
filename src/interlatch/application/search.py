@@ -430,6 +430,15 @@ def search_messages(conn: sqlite3.Connection, query: str, *, project: str | None
     return hits
 
 
+# How much a session's next best messages count towards its score (search_sessions): its best message's score (with
+# its exchange) plus SESSION_WEIGHT times the bm25 of its next SESSION_DEPTH - 1 best messages, so a session that
+# keeps coming back to the question beats one with a single good line (qenlo-memory's session aggregation). Picked on
+# a fixed half of English LongMemEval-S: level with the best message alone on R_all@5 there, ahead on R_all@10 and
+# NDCG@10; 0.1 was level, and 0.5 or the plain bm25 of the best three (qenlo's own form) did worse.
+SESSION_WEIGHT = 0.25
+SESSION_DEPTH = 3
+
+
 def _session_row(conn: sqlite3.Connection, sid: str) -> dict:
     r = conn.execute("SELECT title, project_name, started_at, outcome FROM sessions WHERE id = ?", [sid]).fetchone()
     r = dict(r) if r else {}
@@ -441,10 +450,10 @@ def search_sessions(conn: sqlite3.Connection, query: str, *, project: str | None
                     glossary: bool = False) -> list[dict]:
     """Sessions that best match the query, best first (the CLI's search; the MCP tool search_sessions shows messages:
     search_messages). Sessions whose title or summary hold every word come first; then sessions ranked on the word
-    index by their best message (_scored_by_exchange, as search_messages scores messages). When the word index finds
-    nothing, sessions the trigram index finds: every word, then any word. Each: session_id, title, project_name,
-    started_at, outcome, `hits` (matching messages found), up to 3 `snippets` ({kind, seq, agent_id, text}: a
-    summary, then its best messages) and `score`."""
+    index (_scored_by_exchange, as search_messages scores messages) by their best message plus SESSION_WEIGHT times
+    their next best ones. When the word index finds nothing, sessions the trigram index finds: every word, then any
+    word. Each: session_id, title, project_name, started_at, outcome, `hits` (matching messages found), up to 3
+    `snippets` ({kind, seq, agent_id, text}: a summary, then its best messages) and `scorescore`."""
     from ..storage.sqlite import index_pending_words
 
     groups = query_groups(conn, query, glossary=glossary)
@@ -453,14 +462,18 @@ def search_sessions(conn: sqlite3.Connection, query: str, *, project: str | None
     index_pending_words(conn)
     terms = _shown_terms(groups)
     best: dict[str, float] = {}
+    own: dict[str, list[float]] = {}
     top: dict[str, list[int]] = {}
-    for i, _, score, sid, _ in _scored_by_exchange(conn, groups, project=project, agent=None, limit=limit,
-                                                   weight=EXCHANGE_WEIGHT):
+    for i, _, score, sid, mine in _scored_by_exchange(conn, groups, project=project, agent=None, limit=limit,
+                                                      weight=EXCHANGE_WEIGHT):
         best[sid] = max(best.get(sid, 0.0), score)
+        if mine > 0:
+            own.setdefault(sid, []).append(mine)
         top.setdefault(sid, []).append(i)  # best first: _scored_by_exchange's order
 
     def total(sid: str) -> float:
-        return best[sid]
+        rest = sorted(own.get(sid, []), reverse=True)[1:SESSION_DEPTH]
+        return best[sid] + SESSION_WEIGHT * sum(rest)
 
     order = sorted(best, key=lambda sid: -total(sid))
     named = {r["id"]: r for r in summary_matches(conn, groups, project=project)}

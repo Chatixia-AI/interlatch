@@ -2,6 +2,8 @@
 message as search_messages scores messages, and falls back to the trigram index when the word index finds nothing.
 The dashboard's session filter keeps every word as typed (matching_sessions)."""
 
+from pathlib import Path
+
 from interlatch.application.search import matching_sessions, search_sessions
 
 from test_search_messages import CACHE, LOGIN, _session, archive  # noqa: F401  (archive is a fixture)
@@ -36,3 +38,48 @@ def test_limit(archive):  # noqa: F811
     assert len(search_sessions(conn, "cookie 用户", limit=1)) == 1
     assert {s["session_id"] for s in search_sessions(conn, "cookie 用户", limit=5)} == {LOGIN, CACHE}
 
+
+def test_a_session_that_keeps_coming_back_to_the_question_ranks_first(env):
+    from interlatch.ingestion.persistence import store_parsed
+    from interlatch.storage.sqlite import connect
+    import interlatch.application.search as S
+
+    once, often = "dddd4444-0000-0000-0000-000000000004", "eeee5555-0000-0000-0000-000000000005"
+    cfg = env["cfg"]
+    conn = connect(cfg.db_path)
+    for ps in (
+        _session(once, [
+            ("user", "prompt", "payments deploy notes"),  # (a first prompt with every word would put it first)
+            ("assistant", "text", "Go on."),
+            ("user", "prompt", "canary rollback for payments"),
+            ("assistant", "text", "Noted."),
+        ]),
+        _session(often, [
+            ("user", "prompt", "set up the canary for payments"),
+            ("assistant", "text", "Done, 5% of traffic."),
+            ("user", "prompt", "thanks"),
+            ("assistant", "text", "Anything else?"),
+            ("user", "prompt", "what rollback rule does the canary use?"),
+            ("assistant", "text", "Error rate above 2%."),
+            ("user", "prompt", "fine"),
+            ("assistant", "text", "Ok."),
+            ("user", "prompt", "make the canary rollback faster"),
+            ("assistant", "text", "Now one minute."),
+        ]),
+        _session("ffff6666-0000-0000-0000-000000000006", [("user", "prompt", "unrelated filler about lunch"),
+                                                         ("assistant", "text", "Sure.")]),
+    ):
+        store_parsed(conn, cfg, ps, claude_dir=Path(env["home"]), project_dir=None,
+                     transcript_path=Path(env["home"], ps.id), archive_path=Path(env["home"], ps.id),
+                     files_sig="test", agent="claude")
+    conn.commit()
+    q = "canary rollback"
+    # "often" has no single message as good as "once"'s, but comes back to the question three times
+    assert [s["session_id"] for s in search_sessions(conn, q)] == [often, once]
+    old = S.SESSION_WEIGHT
+    try:
+        S.SESSION_WEIGHT = 0  # its best message alone: "once" first
+        assert [s["session_id"] for s in search_sessions(conn, q)] == [once, often]
+    finally:
+        S.SESSION_WEIGHT = old
+    conn.close()

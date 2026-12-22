@@ -7,5 +7,6 @@
   with the prompt and reply around it counting a little too, so a short reply such as "yes, do that" is found by what it
   answered. Existing archives are indexed once on upgrade. An older Interlatch, or the `sqlite3` shell, can still write
   to an upgraded archive: what it writes is indexed the next time Interlatch opens the archive or searches it.
-  `interlatch search` now ranks sessions on the same word index, each by its best message, so a whole question finds
-  its sessions there too (before, it needed every word in one message). The dashboard's search is unchanged.
+  `interlatch search` now ranks sessions on the same word index, each by its best message, with a session's next two
+  best messages counting a little too, so a whole question finds its sessions there too (before, it needed every word
+  in one message). The dashboard's search is unchanged.
