@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from ....application.records import resolve_session_id, session_record
-from ....application.search import search_all, search_events, search_knowledge, search_sessions
+from ....application.search import matching_sessions, search_all, search_events, search_knowledge
 from ....core.i18n import tr
 from ....core.sessions import analysis_reason_text
 from ....core.util import loads
@@ -67,7 +67,7 @@ def sessions(ctx: Context, q: dict, limited: bool = False) -> dict:
             where.append("(title LIKE ? ESCAPE '\\' OR summary LIKE ? ESCAPE '\\')")
             params += [like, like]
     elif q.get("q"):
-        ids = [s["session_id"] for s in search_sessions(ctx.conn, q["q"], project=q.get("project"), limit=500)]
+        ids = [s["session_id"] for s in matching_sessions(ctx.conn, q["q"], project=q.get("project"), limit=500)]
         if not ids:
             return {"total": 0, "items": []}
         where.append(f"id IN ({','.join('?' * len(ids))})")

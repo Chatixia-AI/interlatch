@@ -11,6 +11,7 @@ from ..core.paths import project_name_for
 from ..core.util import one_line, parse_ts, safe_text, utcnow_iso
 from ..sources.claude.parser import PARSER_VERSION, parse_history
 from ..storage.kv import kv_get, kv_set
+from ..storage.sqlite import index_pending_words
 from .deletion import forgotten_ids
 
 
@@ -46,6 +47,7 @@ def import_history(conn: sqlite3.Connection, cfg: Config, path: Path) -> int:
             [(sid, "", i, ts, "user", "command" if text.startswith("/") and " " not in text else "prompt", 1, text[:20000])
              for i, (ts, text) in enumerate(prompts)],
         )
+        index_pending_words(conn)
         dur = 0.0
         if started and ended:
             dur = (parse_ts(ended) - parse_ts(started)).total_seconds()

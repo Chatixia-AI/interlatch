@@ -129,8 +129,10 @@ TOOLS = [
         "description": "Full-text search across past session transcripts (prompts, the agent's replies, tool calls) "
                        "and session summaries, imported claude.ai and ChatGPT chats included. Use it when "
                        "search_knowledge finds nothing, or to see what was actually said. Plain words or a whole "
-                       "question both work: messages with every word come first, then messages with any of them, "
-                       "each ranked by relevance (BM25). Returns Markdown, one entry per matching message (session "
+                       "question both work, in any language (Chinese and Japanese without spaces too): messages with "
+                       "every word come first, then messages with any of them, ranked by relevance (BM25) counting "
+                       "the exchange around each one, so a short reply like \"yes, do that\" is found by what it "
+                       "answered. Returns Markdown, one entry per matching message (session "
                        "title, id, agent, project, date, outcome), showing the user's prompt before it, the match and "
                        "the agent's reply after it, each with its position: get_transcript(session_id, offset=N) "
                        "opens the conversation there. Sessions whose title or summary match follow. Words that name a "
@@ -408,7 +410,7 @@ class Tools:
         if not hits and not named:
             return self._not_found(f"No {short_name(agent) + ' ' if agent else ''}sessions matched {query!r}{self._also(groups)}.",
                                    groups, path, lessons=False, agent=agent)
-        some = sum(h["match"] == "any" for h in hits)
+        some = sum(h["match"] != "all" for h in hits)
         out = [f"{len(hits)} message(s) matching {query!r}{self._also(groups)}:",
                ("Best first." if not some else "No message has every word; these have some of them, best first."
                 if some == len(hits) else f"Best first: {len(hits) - some} with every word, then {some} with some of them.")

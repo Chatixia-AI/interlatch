@@ -14,7 +14,7 @@ scoped without being rewritten:
 - every other table reads as empty (DENY), and a table nobody classified yet does too.
 
 The views read session_owner as each query runs, so a long-lived connection (the MCP server) stays current. A session
-with no owner yet is nobody's. Full-text tables (events_fts, knowledge_fts) can't be shadowed and stay as they are:
+with no owner yet is nobody's. Full-text tables (events_fts, events_words_fts, knowledge_fts) can't be shadowed and stay as they are:
 every query that reads them joins the shadowed table they index (application/search.py).
 """
 
@@ -30,11 +30,11 @@ BY_SESSION = ("events", "tool_calls", "session_files", "subagents", "api_calls",
 # read as empty in a scope: another profile's content, made across every profile, or nothing agents need
 DENY = ("analyses", "reviews", "glossary_themes", "machines", "people", "hub_projects", "people_codes", "people_tokens",
         "people_audit", "hub_news", "suggestions", "suggestion_scopes", "project_groups", "project_group_picks",
-        "group_shares", "files_state", "kv", "migrations", "session_owner")
+        "group_shares", "files_state", "kv", "migrations", "session_owner", "events_words_pending")
 # shadowed below with their own filter
 FILTERED = ("sessions", "knowledge", "knowledge_links", "project_kb", "glossary", "glossary_usage", *BY_SESSION)
 # full-text indexes: queried only joined with the table they index
-FTS = ("events_fts", "knowledge_fts")
+FTS = ("events_fts", "events_words_fts", "knowledge_fts")
 
 
 def owner_here(cfg: Config, conn: sqlite3.Connection, folder: str | None) -> str | None:

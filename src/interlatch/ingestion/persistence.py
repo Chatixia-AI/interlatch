@@ -20,6 +20,7 @@ from ..core.util import dumps, utcnow_iso
 from ..sources.claude.files import decode_project_dir
 from ..sources.claude.parser import PARSER_VERSION
 from ..storage.kv import kv_get
+from ..storage.sqlite import index_pending_words
 from .report import SyncReport
 
 log = logging.getLogger("interlatch.ingest")
@@ -75,6 +76,7 @@ def store_parsed(
             for e in ps.events
         ],
     )
+    index_pending_words(conn)  # the word index, in this same transaction
     conn.executemany(
         "INSERT INTO tool_calls(session_id, agent_id, tool_use_id, ts, name, mcp_server, summary, file_path, command, "
         "is_error, duration_ms, result_chars) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",

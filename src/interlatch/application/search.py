@@ -158,10 +158,10 @@ def summary_matches(conn: sqlite3.Connection, groups: list[dict], *, project: st
     return [dict(r) for r in conn.execute(sql + " ORDER BY started_at DESC LIMIT ?", [*params, limit]).fetchall()]
 
 
-def search_sessions(conn: sqlite3.Connection, query: str, *, project: str | None = None, limit: int = 10,
-                    glossary: bool = False) -> list[dict]:
-    """Sessions ranked by transcript matches plus title/summary/tag matches (the dashboard's and the CLI's search;
-    the MCP tool search_sessions shows messages instead: search_messages)."""
+def matching_sessions(conn: sqlite3.Connection, query: str, *, project: str | None = None, limit: int = 10,
+                      glossary: bool = False) -> list[dict]:
+    """Sessions with every word of the query in their transcript (trigram index) or their title/summary/tags, by how
+    many matches (a title/summary match counts 5): the dashboard's session filter. search_sessions ranks instead."""
     groups = query_groups(conn, query, glossary=glossary)
     terms = [n for g in groups for n in g["names"]]
     if not terms:
@@ -225,29 +225,143 @@ def _head(text: str, width: int) -> str:
     return flat if len(flat) <= width else flat[:width - 1] + "…"
 
 
+# How much the messages either side of a message count towards its own score (search_messages): picked from 0, .25,
+# .5, .75 and 1 on a fixed 30% of huggingface/recall-eval's questions, kept below the message's own text.
+EXCHANGE_WEIGHT = 0.75
+WORD_POOL = 25  # best matches per hit asked for whose exchange is scored (with the turns either side of them)
+WORD_SCORED = 50000  # the most matches scored per query: a turn beyond them adds nothing to its neighbours
+EVERY_WORD_FIRST = True  # messages with every word of the query rank before the rest
+CONVERSATION = ("prompt", "text")  # the turns of the conversation, what a message's exchange is made of
+
+
+def _word_matches(conn: sqlite3.Connection, query: str, *, project: str | None, agent: str | None,
+                  limit: int) -> list[tuple[int, float]]:
+    """(event id, score) of the events matching a word-index query, best first; the score is FTS5 bm25 turned
+    positive."""
+    sql = ("SELECT e.id, -bm25(events_words_fts) AS score FROM events_words_fts JOIN events e ON e.id = events_words_fts.rowid "
+           "WHERE events_words_fts MATCH ?")
+    params: list = [query]
+    if project:
+        sql += " AND e.session_id IN (SELECT id FROM sessions WHERE project_path = ? OR project_name = ?)"
+        params += [project, project]
+    if agent:
+        sql += " AND e.session_id IN (SELECT id FROM sessions WHERE COALESCE(NULLIF(agent, ''), 'claude') = ?)"
+        params.append(agent)
+    sql += " ORDER BY score DESC LIMIT ?"
+    params.append(limit)
+    try:
+        return [(r[0], r[1]) for r in conn.execute(sql, params).fetchall()]
+    except sqlite3.OperationalError:  # an archive without the word index, or a query FTS5 refuses
+        return []
+
+
+def _ranked_by_exchange(conn: sqlite3.Connection, groups: list[dict], *, project: str | None, agent: str | None,
+                        limit: int, weight: float) -> list[tuple[int, str]]:
+    """(event id, match) of _scored_by_exchange, best first."""
+    return [(i, m) for i, m, *_ in _scored_by_exchange(conn, groups, project=project, agent=agent, limit=limit,
+                                                        weight=weight)]
+
+
+def _scored_by_exchange(conn: sqlite3.Connection, groups: list[dict], *, project: str | None, agent: str | None,
+                        limit: int, weight: float) -> list[tuple[int, str, float, str, float]]:
+    """(event id, match, score, session id, its own bm25) of the messages that best match on the word index, best first, each scored with its
+    exchange: its own bm25 plus `weight` times that of the conversation turns either side of it (for an agent
+    message, the prompt or reply before it and the one after; for a prompt, the agent message it answers and the reply
+    to it). So "yes, do that" ranks on what it agreed to. Messages with every word come first ("all"), then those with
+    any ("any"), then those only their exchange matches ("exchange"). [] when the word index finds nothing."""
+    from ..storage.fts import words_queries, words_query, words_terms_of
+
+    n_terms = len(words_terms_of(groups))
+    if not n_terms:
+        return []
+    queries, allq = words_queries(groups), words_query(groups, every=True)
+    if len(queries) == 1:  # one weight: scaling every score alike leaves the order as it is
+        scored = dict(_word_matches(conn, queries[0][1], project=project, agent=agent, limit=WORD_SCORED))  # best first
+    else:  # kana pieces count less (storage.fts.term_weight): bm25 sums over terms, so add each weight's share
+        total: dict[int, float] = {}
+        for w, q in queries:
+            for i, s in _word_matches(conn, q, project=project, agent=agent, limit=WORD_SCORED):
+                total[i] = total.get(i, 0.0) + w * s
+        scored = dict(sorted(total.items(), key=lambda x: -x[1])[:WORD_SCORED])
+    if not scored:
+        return []
+    pool = list(scored)[:max(limit, 1) * WORD_POOL]
+    every = set(scored)  # one term: every match has every word
+    if n_terms > 1:
+        every = {i for i, _ in _word_matches(conn, allq, project=project, agent=agent, limit=len(pool))}
+    meta: dict[int, tuple] = {}
+
+    def load(ids):
+        ids = [i for i in ids if i not in meta]
+        for k in range(0, len(ids), 500):
+            chunk = ids[k:k + 500]
+            for r in conn.execute(f"SELECT id, session_id, agent_id, seq FROM events WHERE id IN ({','.join('?' * len(chunk))})",
+                                  chunk):
+                meta[r[0]] = (r[1], r[2], r[3])
+
+    turn_sql = {before: f"SELECT id FROM events WHERE session_id = ? AND agent_id = ? AND seq {'<' if before else '>'} ? "
+                f"AND kind IN ({','.join('?' * len(CONVERSATION))}) ORDER BY seq {'DESC' if before else 'ASC'} LIMIT 1"
+                for before in (True, False)}
+    sides: dict[int, list[int]] = {}
+
+    def side(i):
+        if i not in sides:
+            sid, aid, seq = meta[i]
+            sides[i] = [r[0] for b in (True, False) for r in conn.execute(turn_sql[b], [sid, aid, seq, *CONVERSATION])]
+        return sides[i]
+
+    candidates = set(pool) | every
+    load(candidates)
+    if weight:
+        for i in list(candidates):
+            candidates.update(side(i))  # the turns either side of a match can rank on it
+        load(candidates)
+    score = {i: scored.get(i, 0.0) + (weight * sum(scored.get(j, 0.0) for j in side(i)) if weight else 0.0)
+             for i in candidates if i in meta}
+    score = {i: v for i, v in score.items() if v > 0}
+
+    def match(i):
+        return "all" if i in every else "any" if i in scored else "exchange"
+
+    tier = {"all": 0 if EVERY_WORD_FIRST else 1, "any": 1, "exchange": 1}
+    return [(i, match(i), score[i], meta[i][0], scored.get(i, 0.0))
+            for i in sorted(score, key=lambda i: (tier[match(i)], -score[i], -meta[i][2]))]
+
+
+def _shown_terms(groups: list[dict]) -> list[str]:
+    """What a search result highlights: glossary names, and the words looked up (question filler, and words under 3
+    letters, would light up everywhere), CJK as the pieces the indexes look up; the names as typed if nothing is left."""
+    from ..storage.fts import STOPWORDS, any_word_terms, word_terms
+
+    looked = [t for g in groups if not g["term"] for t in word_terms(g["text"]) + any_word_terms(g["text"])
+              if " " not in t and t.lower() not in STOPWORDS and (len(t) >= 3 or not t.isascii())]
+    return list(dict.fromkeys([n for g in groups if g["term"] for n in g["names"]] + looked)) or \
+        [n for g in groups for n in g["names"]]
+
+
 def search_messages(conn: sqlite3.Connection, query: str, *, project: str | None = None, agent: str | None = None,
                     limit: int = 8, glossary: bool = False) -> list[dict]:
     """The transcript messages that best match the query, best first, each with the exchange around it.
 
-    Messages with every word come first, ranked by FTS5 bm25; when there are fewer than `limit` of them, messages with
-    any of the words follow, also by bm25 (so a question asked in plain words still finds the message that answers it).
+    Ranked on the word index (events_words_fts: words stemmed, Chinese/Japanese as 2-character pieces) by FTS5 bm25
+    (Japanese pieces with kana in them counting storage.fts.KANA_WEIGHT as much), each message with the turns either
+    side of it counting EXCHANGE_WEIGHT as much (_ranked_by_exchange): messages with every word first, then any word,
+    then those only their exchange matches. When the word index finds nothing (a piece of a word, an archive not yet
+    indexed), the trigram index's matches instead: every word, then any word.
     Each hit: session_id, title, project_name, started_at, outcome, agent, seq, agent_id, kind, tool_name, `match`
-    ("all" or "any"), `text` (a window of the message around the match), `offset` (where get_transcript opens on it;
-    with `include_tools` for a tool call or result; None in a subagent's transcript), and `prompt` / `reply`: the
-    user's prompt before the message and the agent's next reply after it, before the next prompt (each seq, offset,
-    text, or None). A message already shown as another hit's prompt or reply is not shown again as a hit."""
+    ("all", "any" or "exchange"), `text` (a window of the message around the match), `offset` (where get_transcript
+    opens on it; with `include_tools` for a tool call or result; None in a subagent's transcript), and `prompt` /
+    `reply`: the user's prompt before the message and the agent's next reply after it, before the next prompt (each
+    seq, offset, text, or None). A message already shown as another hit's prompt or reply is not shown again as a hit."""
     groups = query_groups(conn, query, glossary=glossary)
     if not any(g["names"] for g in groups):
         return []
-    from ..storage.fts import any_word_terms
+    from ..storage.sqlite import index_pending_words
 
-    terms = list(dict.fromkeys([n for g in groups for n in g["names"]] +
-                               [t for g in groups if not g["term"] for t in any_word_terms(g["text"])]))
-    shown_terms = [t for t in terms if len(t) >= 3] or terms  # "is" would light up inside every other word
-    pool = max(limit, 1) * 5  # events read per pass: several can collapse into one shown exchange
+    index_pending_words(conn)  # what an older Interlatch or plain sqlite3 wrote since (a long-lived MCP connection)
+    shown_terms = _shown_terms(groups)
     hits: list[dict] = []
     shown: set[tuple] = set()
-    read: set[int] = set()
 
     def neighbour(sid: str, agent_id: str, kind: str, seq: int, before: bool, stop: int | None = None):
         sql = (f"SELECT seq, text FROM events WHERE session_id = ? AND agent_id = ? AND kind = ? AND seq {'<' if before else '>'} ?"
@@ -261,39 +375,140 @@ def search_messages(conn: sqlite3.Connection, query: str, *, project: str | None
         return conn.execute(f"SELECT COUNT(*) FROM events WHERE session_id = ? AND agent_id = '' AND seq < ? AND kind IN "
                             f"({','.join('?' * len(kinds))})", [sid, seq, *kinds]).fetchone()[0]
 
-    for any_word in (False, True):
-        if len(hits) >= limit:
-            break
-        for r in search_events(conn, query, project=project, agent=agent, limit=pool, groups=groups, any_word=any_word,
-                               full_text=True):
+    def add(r: dict, match: str) -> None:
+        sid, aid, seq = r["session_id"], r["agent_id"], r["seq"]
+        if (sid, aid, seq) in shown:
+            return
+        prompt = None if r["kind"] == "prompt" else neighbour(sid, aid, "prompt", seq, True)
+        nxt = neighbour(sid, aid, "prompt", seq, False)
+        reply = neighbour(sid, aid, "text", seq, False, nxt["seq"] if nxt else None)
+        hits.append({
+            "session_id": sid, "title": r["title"], "project_name": r["project_name"], "started_at": r["started_at"],
+            "outcome": r["outcome"], "seq": seq, "agent_id": aid, "kind": r["kind"], "tool_name": r["tool_name"],
+            "match": match, "text": message_window(r["text"] or "", shown_terms),
+            "offset": offset(sid, aid, seq, r["kind"] in TOOL_KINDS), "include_tools": r["kind"] in TOOL_KINDS,
+            "prompt": prompt and {"seq": prompt["seq"], "offset": offset(sid, aid, prompt["seq"], False),
+                                  "text": _head(prompt["text"], PROMPT_CHARS), "repeat": (sid, aid, prompt["seq"]) in shown},
+            "reply": reply and {"seq": reply["seq"], "offset": offset(sid, aid, reply["seq"], False),
+                                "text": _head(reply["text"], REPLY_CHARS), "repeat": (sid, aid, reply["seq"]) in shown},
+        })
+        shown.update((sid, aid, x) for x in (seq, prompt and prompt["seq"], reply and reply["seq"]) if x is not None)
+
+    ranked = _ranked_by_exchange(conn, groups, project=project, agent=agent, limit=limit, weight=EXCHANGE_WEIGHT)
+    if ranked:
+        cols = "e.id, e.session_id, e.agent_id, e.seq, e.kind, e.tool_name, e.text, s.title, s.project_name, s.started_at, s.outcome"
+        for k in range(0, len(ranked), 50):
             if len(hits) >= limit:
                 break
-            if r["id"] in read:
-                continue
-            read.add(r["id"])
-            sid, aid, seq = r["session_id"], r["agent_id"], r["seq"]
-            if (sid, aid, seq) in shown:
-                continue
-            prompt = None if r["kind"] == "prompt" else neighbour(sid, aid, "prompt", seq, True)
-            nxt = neighbour(sid, aid, "prompt", seq, False)
-            reply = neighbour(sid, aid, "text", seq, False, nxt["seq"] if nxt else None)
-            hits.append({
-                "session_id": sid, "title": r["title"], "project_name": r["project_name"], "started_at": r["started_at"],
-                "outcome": r["outcome"], "seq": seq, "agent_id": aid, "kind": r["kind"], "tool_name": r["tool_name"],
-                "match": "any" if any_word else "all", "text": message_window(r["text"] or "", shown_terms),
-                "offset": offset(sid, aid, seq, r["kind"] in TOOL_KINDS), "include_tools": r["kind"] in TOOL_KINDS,
-                "prompt": prompt and {"seq": prompt["seq"], "offset": offset(sid, aid, prompt["seq"], False),
-                                      "text": _head(prompt["text"], PROMPT_CHARS), "repeat": (sid, aid, prompt["seq"]) in shown},
-                "reply": reply and {"seq": reply["seq"], "offset": offset(sid, aid, reply["seq"], False),
-                                    "text": _head(reply["text"], REPLY_CHARS), "repeat": (sid, aid, reply["seq"]) in shown},
-            })
-            shown |= {(sid, aid, x) for x in (seq, prompt and prompt["seq"], reply and reply["seq"]) if x is not None}
+            chunk = ranked[k:k + 50]
+            rows = {r["id"]: dict(r) for r in conn.execute(
+                f"SELECT {cols} FROM events e LEFT JOIN sessions s ON s.id = e.session_id WHERE e.id IN "
+                f"({','.join('?' * len(chunk))})", [i for i, _ in chunk])}
+            for i, match in chunk:
+                if len(hits) >= limit:
+                    break
+                if i in rows:
+                    add(rows[i], match)
+    else:  # nothing on the word index: the trigram index, every word then any word
+        pool = max(limit, 1) * 5  # events read per pass: several can collapse into one shown exchange
+        read: set[int] = set()
+        for any_word in (False, True):
+            if len(hits) >= limit:
+                break
+            for r in search_events(conn, query, project=project, agent=agent, limit=pool, groups=groups,
+                                   any_word=any_word, full_text=True):
+                if len(hits) >= limit:
+                    break
+                if r["id"] not in read:
+                    read.add(r["id"])
+                    add(r, "any" if any_word else "all")
     if hits:
         ids = list({h["session_id"] for h in hits})
         agents = dict(conn.execute(f"SELECT id, agent FROM sessions WHERE id IN ({','.join('?' * len(ids))})", ids).fetchall())
         for h in hits:
             h["agent"] = agents.get(h["session_id"])
     return hits
+
+
+# How much a session's next best messages count towards its score (search_sessions): its best message's score (with
+# its exchange) plus SESSION_WEIGHT times the bm25 of its next SESSION_DEPTH - 1 best messages, so a session that
+# keeps coming back to the question beats one with a single good line (qenlo-memory's session aggregation). Picked on
+# a fixed half of English LongMemEval-S: level with the best message alone on R_all@5 there, ahead on R_all@10 and
+# NDCG@10; 0.1 was level, and 0.5 or the plain bm25 of the best three (qenlo's own form) did worse.
+SESSION_WEIGHT = 0.25
+SESSION_DEPTH = 3
+
+
+def _session_row(conn: sqlite3.Connection, sid: str) -> dict:
+    r = conn.execute("SELECT title, project_name, started_at, outcome FROM sessions WHERE id = ?", [sid]).fetchone()
+    r = dict(r) if r else {}
+    return {"session_id": sid, "title": r.get("title"), "project_name": r.get("project_name"),
+            "started_at": r.get("started_at"), "outcome": r.get("outcome"), "hits": 0, "snippets": [], "score": 0.0}
+
+
+def search_sessions(conn: sqlite3.Connection, query: str, *, project: str | None = None, limit: int = 10,
+                    glossary: bool = False) -> list[dict]:
+    """Sessions that best match the query, best first (the CLI's search; the MCP tool search_sessions shows messages:
+    search_messages). Sessions whose title or summary hold every word come first; then sessions ranked on the word
+    index (_scored_by_exchange, as search_messages scores messages) by their best message plus SESSION_WEIGHT times
+    their next best ones. When the word index finds nothing, sessions the trigram index finds: every word, then any
+    word. Each: session_id, title, project_name, started_at, outcome, `hits` (matching messages found), up to 3
+    `snippets` ({kind, seq, agent_id, text}: a summary, then its best messages) and `scorescore`."""
+    from ..storage.sqlite import index_pending_words
+
+    groups = query_groups(conn, query, glossary=glossary)
+    if not any(g["names"] for g in groups):
+        return []
+    index_pending_words(conn)
+    terms = _shown_terms(groups)
+    best: dict[str, float] = {}
+    own: dict[str, list[float]] = {}
+    top: dict[str, list[int]] = {}
+    for i, _, score, sid, mine in _scored_by_exchange(conn, groups, project=project, agent=None, limit=limit,
+                                                      weight=EXCHANGE_WEIGHT):
+        best[sid] = max(best.get(sid, 0.0), score)
+        if mine > 0:
+            own.setdefault(sid, []).append(mine)
+        top.setdefault(sid, []).append(i)  # best first: _scored_by_exchange's order
+
+    def total(sid: str) -> float:
+        rest = sorted(own.get(sid, []), reverse=True)[1:SESSION_DEPTH]
+        return best[sid] + SESSION_WEIGHT * sum(rest)
+
+    order = sorted(best, key=lambda sid: -total(sid))
+    named = {r["id"]: r for r in summary_matches(conn, groups, project=project)}
+    order = [sid for sid in order if sid in named] + [sid for sid in named if sid not in best] + \
+        [sid for sid in order if sid not in named]
+    found: dict[str, list[dict]] = {}
+    if not best:  # nothing on the word index (a piece of a word, an archive not yet indexed): the trigram index
+        for any_word in (False, True):
+            for r in search_events(conn, query, project=project, limit=max(limit, 1) * 20, groups=groups,
+                                   any_word=any_word):
+                found.setdefault(r["session_id"], []).append(r)
+            order += [sid for sid in found if sid not in order]
+            if len(order) >= limit:
+                break
+    out = []
+    for sid in order[:limit]:
+        s = _session_row(conn, sid)
+        s["score"] = round(total(sid), 4) if sid in best else 0.0
+        if sid in named:
+            r = named[sid]
+            if r["summary"]:
+                s["snippets"].append({"kind": "summary", "seq": None, "agent_id": "", "text": make_snippet(r["summary"], terms)})
+        if sid in top:
+            s["hits"] = len(top[sid])
+            ids = top[sid][:3 - len(s["snippets"])]
+            rows = {r["id"]: r for r in conn.execute(
+                f"SELECT id, kind, seq, agent_id, text FROM events WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
+            s["snippets"] += [{"kind": rows[i]["kind"], "seq": rows[i]["seq"], "agent_id": rows[i]["agent_id"],
+                               "text": make_snippet(rows[i]["text"] or "", terms)} for i in ids if i in rows]
+        elif sid in found:
+            s["hits"] = len(found[sid])
+            s["snippets"] += [{"kind": h["kind"], "seq": h["seq"], "agent_id": h["agent_id"], "text": h["snippet"]}
+                              for h in found[sid][:3 - len(s["snippets"])]]
+        out.append(s)
+    return out
 
 
 def search_knowledge(conn: sqlite3.Connection, query: str | None = None, *, project: str | None = None,
