@@ -2,7 +2,8 @@
 says which words the glossary knows and how much was searched."""
 
 from interlatch.analysis.session import analyze_session
-from interlatch.application.search import added_names, query_groups, search_all, search_knowledge, search_sessions
+from interlatch.application.search import (added_names, matching_sessions, query_groups, search_all, search_knowledge,
+                                          search_sessions)
 from interlatch.interfaces.mcp import Tools
 from interlatch.knowledge.glossary import build_glossary
 
@@ -43,7 +44,9 @@ def test_search_finds_lessons_and_sessions_by_another_name(synced):
     assert [k["title"] for k in found] == ["Token TTL compared in seconds vs ms"]
     assert search_knowledge(conn, "token lifetime seconds", glossary=True)  # every group must match...
     assert search_knowledge(conn, "token lifetime kubernetes", glossary=True) == []  # ...so this one finds nothing
-    assert search_sessions(conn, "token lifetime") == []
+    assert matching_sessions(conn, "token lifetime") == []  # the dashboard's filter: every word, as typed
+    plain = search_sessions(conn, "token lifetime")  # any word ranks: "token" alone finds it, without "TTL"
+    assert not any("«TTL»" in sn["text"] for s in plain for sn in s["snippets"])
     sessions = search_sessions(conn, "token lifetime", glossary=True)
     assert [s["session_id"] for s in sessions] == [SID] and any("«TTL»" in sn["text"] for sn in sessions[0]["snippets"])
     assert search_all(conn, "token lifetime")["total"] == 0  # the dashboard's search is unchanged
